@@ -11787,8 +11787,8 @@ def conditionals(data, my_conditions, *args, **kwargs):
             # """--== now run the rslt test or calc ==--"""
             # cmp = escaped(cmp)
             cmp = parse_codes(cmp, 'escaped')
-            rslt = False
-            # dbug(cmp)
+            rslt = False  # init rslt to False
+            # dbug(f"{cmp=} {rslt=}", 'ask')
             try:
                 rslt = eval(f"{cmp}")  # <--- where the rubber hits the road
                 # dbug(f"cmp: {cmp} rslt: {rslt} {called_from('v')}")
@@ -11812,17 +11812,25 @@ def conditionals(data, my_conditions, *args, **kwargs):
                         skip_row_flag = True 
                         # new_row = ""
                     else:
-                        # dbug(trgt)
-                        codes_l = parse_codes(trgt, 'list')
-                        prefix = codes_l[0]
-                        suffix = codes_l[-1]
-                        orig_trgt = parse_codes(orig_row[trgt_indx], 'escaped')
-                        # if isinstance(trgt, str) and trgt[0] == trgt[-1] and trgt[0] in ("'",'"'):
-                            # new_val = dequote(trgt)
-                        # else:
-                            # new_val = f"{prefix}{orig_trgt}{suffix}"
-                        new_val = f"{prefix}{orig_trgt}{suffix}"
-                        # new_val = f"{orig_trgt}"
+                        if trgt.count("=") == 1:
+                            # deal with make the trgt col = val
+                            my_words = trgt.split("=")
+                            new_val = my_words[1]
+                            # dbug(new_val, 'ask')
+                        else:
+                            # dbug(trgt,'ask')
+                            codes_l = parse_codes(trgt, 'list')
+                            prefix = codes_l[0]
+                            suffix = codes_l[-1]
+                            orig_trgt = parse_codes(orig_row[trgt_indx], 'escaped')
+                            # dbug(orig_trgt,'ask')
+                            # if isinstance(trgt, str) and trgt[0] == trgt[-1] and trgt[0] in ("'",'"'):
+                                # new_val = dequote(trgt)
+                            # else:
+                                # new_val = f"{prefix}{orig_trgt}{suffix}"
+                            new_val = f"{prefix}{orig_trgt}{suffix}"
+                            # new_val = f"{orig_trgt}"
+                            # dbug(new_val,'ask')
                         new_row[trgt_indx] = new_val  # the last indx is the trgt or rslt indx
                         # dbug(f"cmp: {cmp} new_val: {new_val} repr(new_val): {repr(new_val)}")
                         # dbug(new_row)
