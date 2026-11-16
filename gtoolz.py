@@ -69,6 +69,7 @@ VERSION = '0.1.7'
 version = VERSION + __file__  # VERSION
 
 # ### GLOBALS ### #
+# DEBUG = False
 dtime = datetime.now().strftime("%Y%m%d-%H%M")
 FULL_PATH_SCRIPT = __file__
 SCRIPT = os.path.basename(__file__)
@@ -1071,7 +1072,7 @@ class SQLiteDB:
 
 
 # ################# #
-# ### FUNCTIONS ### #
+## ### FUNCTIONS ### #
 # ################# #
 
 
@@ -1082,40 +1083,143 @@ def get_sqlite_rows(dbfname, *args, **kwargs):
     purpose: uses fetchall to get colnames and all records from sqlite db file
     requires:
     options:
-    returns: a list of list (aka lol or rows of columns, first row is colnames)
+    returns: a dictionary of {tablename: lol (rows of columns, first row is colnames)}
+        unless: if it is only 1 table it will return a single lol (rows of columns - first row=colnames)
     notes:
-        - WIP
-        - 20251027-0842
+        - Updated to return a dictionary mapping tablename to list-of-lists
+        - 20261109
     """
     import sqlite3
-    # """--== Config ==--""" #
-    tablename = arg_val(["tablename", "tname", "tblname"], args, kwargs, dflt=rootname(dbfname))
-    # dbug(f"{dbfname=} {tablename=}")
     # """--== convert and validate ==--""" #
-    # dbug(f"{os.getcwd()=} {called_from('v')}")
     dbfname = os.path.expanduser(dbfname)
-    # dbug(f"{dbfname=} {tablename=}")
-    # dbfname = os.path.abspath(dbfname)
-    # dbug(f"{dbfname=} {tablename=}")
-    # dbug(os.getcwd())
     if not file_exists(dbfname):
         dbug(f"Failed to find {dbfname=}... returning...")
-        return
+        return {}
     # """--== Process ==--""" #
     conn = sqlite3.connect(dbfname)
     cursor = conn.cursor()
-    query = f"SELECT * FROM {tablename}"
-    cursor.execute(query)
-    rows_t = cursor.fetchall()
+    # Check if a specific table was requested via args/kwargs
+    requested_table = arg_val(["tablename", "tname", "tblname"], args, kwargs, dflt=None)
+    if requested_table:
+        tables = [requested_table]
+    else:
+        # Query sqlite_master for all user tables if none specified
+        cursor.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%';")
+        tables = [row[0] for row in cursor.fetchall()]
+    data_d = {}
+    for tname in tables:
+        try:
+            query = f"SELECT * FROM {tname}"
+            cursor.execute(query)
+            rows_t = cursor.fetchall()
+            colnames = [description[0] for description in cursor.description]
+
+            rows = [list(row) for row in rows_t]
+            rows.insert(0, colnames)
+            data_d[tname] = rows
+        except Exception as e:
+            dbug(f"Error processing table '{tname}': {e}")
     conn.close()
-    rows = [list(row) for row in rows_t]
-    colnames = [description[0] for description in cursor.description]
-    rows.insert(0, colnames)
-    # btw: select seq from sqlite_sequence where name="table_name" to get last primary key
     # """--== Returning ==--""" #
-    # gtable(rows, 'prnt', 'hdr', title='debugging', footer=dbug('here'), col_limit=8)
-    return rows
+    if len(data_d) == 1:
+        rtrn = next(iter(data_d.values()))
+    else:
+        rtrn = data_d
+    return rtrn
     # ### EOB def get_sqlite_rows(dbfname, *args, **kwargs): ### #
+
+
+# # ############################################
+# def get_sqlite_rows(dbfname, *args, **kwargs):
+#     # ########################################
+#     """
+#     purpose: uses fetchall to get colnames and all records from sqlite db file
+#     requires:
+#     options:
+#     returns: a list of list (aka lol or rows of columns, first row is colnames)
+#     notes:
+#         - WIP
+#         - 20251027-0842
+#     """
+#     import sqlite3
+#     # """--== Config ==--""" #
+#     tablename = arg_val(["tablename", "tname", "tblname"], args, kwargs, dflt=rootname(dbfname))
+#     # dbug(f"{dbfname=} {tablename=}")
+#     # """--== convert and validate ==--""" #
+#     # dbug(f"{os.getcwd()=} {called_from('v')}")
+#     dbfname = os.path.expanduser(dbfname)
+#     # dbug(f"{dbfname=} {tablename=}")
+#     # dbfname = os.path.abspath(dbfname)
+#     # dbug(f"{dbfname=} {tablename=}")
+#     # dbug(os.getcwd())
+#     if not file_exists(dbfname):
+#         dbug(f"Failed to find {dbfname=}... returning...")
+#         return
+#     # """--== Process ==--""" #
+#     conn = sqlite3.connect(dbfname)
+#     cursor = conn.cursor()
+#     query = f"SELECT * FROM {tablename}"
+#     cursor.execute(query)
+#     rows_t = cursor.fetchall()
+#     conn.close()
+#     rows = [list(row) for row in rows_t]
+#     colnames = [description[0] for description in cursor.description]
+#     rows.insert(0, colnames)
+#     # btw: select seq from sqlite_sequence where name="table_name" to get last primary key
+#     # """--== Returning ==--""" #
+#     # gtable(rows, 'prnt', 'hdr', title='debugging', footer=dbug('here'), col_limit=8)
+#     return rows
+#     # import sqlite3
+#     # from pathlib import Path
+#     # # -------------------------
+#     # file_path_str = "~/data/devices.db"
+#     # db_path = Path(file_path_str).expanduser().resolve()
+#     # # -------------------------
+#     # def get_table_schema(db_path, table_name):
+#     #     with sqlite3.connect(db_path) as conn:
+#     #         cursor = conn.cursor()
+#     #         cursor.execute(f"PRAGMA table_info({table_name});")
+#     #         # Returns: (cid, name, type, notnull, dflt_value, pk)
+#     #         schema = [ {"column": row[1], "type": row[2], "pk": row[5]} for row in cursor.fetchall() ]
+#     #     return schema
+#     # # -------------------------
+#     # def list_tables(db_path):
+#     #     with sqlite3.connect(db_path) as conn:
+#     #         cursor = conn.cursor()
+#     #         # Query sqlite_master for table names (excluding internal sqlite tables)
+#     #         cursor.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%';")
+#     #         tables = [row[0] for row in cursor.fetchall()]
+#     #     return tables
+#     # # -------------------------
+#     # def dynamic_sqlite_to_lol(db_path, table_name=None):
+#     #     with sqlite3.connect(db_path) as conn:
+#     #         cursor = conn.cursor()
+#     #         # 1. If no table specified, find the first available user table
+#     #         if not table_name:
+#     #             cursor.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%';")
+#     #             tables = cursor.fetchall()
+#     #             if not tables:
+#     #                 raise ValueError(f"No tables found in '{db_path}'.")
+#     #             table_name = tables[0][0]
+#     #             print(f"No table requested so auto-selected table: '{table_name}'")
+#     #         # 2. Extract column headers using cursor.description after executing query
+#     #         cursor.execute(f"SELECT * FROM {table_name};")
+#     #         headers = [col[0] for col in cursor.description]
+#     #         # 3. Fetch all rows as a list of lists
+#     #         rows_lol = [list(row) for row in cursor.fetchall()]
+#     #         return table_name, headers, rows_lol
+#     # # --------------
+#     # # Example usage:
+#     # # --------------
+#     # table, cols, data = dynamic_sqlite_to_lol(db_path)
+#     # # print(f"{table=}")
+#     # # print("Columns:", cols)
+#     # print("Rows:", data[:3])
+#     # data.insert(0,cols)
+#     # # print("Rows:", data[:3])
+#     # selected = cols[:7]
+#     # gtable(data, 'prnt', title=f"dbug {called_from('v')}", footer=dbug('here'), box_clr='red!', col_limit=10, selected=selected)  # debugging only
+#     # ### EOB def get_sqlite_rows(dbfname, *args, **kwargs): ### #
 
 
 # ##################################################
@@ -4427,23 +4531,12 @@ def cat_file(fname, *args, prnt=False, lst=False, **kwargs):
                 yield line
                 # """--== SEP_LINE ==--""" #
     # """--== SEP_LINE ==--"""
-    # if raw_b and not csv_b:
-    #     with open(fname, 'r') as f:
-    #         if lst_b:
-    #             contents = f.readlines()
-    #             # dbug(contents[:3], 'ask')
-    #         else:
-    #             contents = f.read()
-    #             # dbug(contents, 'ask')
-    #     # dbug(f"returning contents[:2]: {contents[:2]}")
-    #     return contents
-    # """--== SEP_LINE ==--""" #
     # dbug(f"csv_b: {csv_b} dat_b: {dat_b} raw_b: {raw_b} rtr_type: {rtrn_type} <--is it str? {dtype=}")
     if 'empty' == dtype:
         dbug(f"{fname=} appears empty... {called_from('v')}... returning...")
         return
     if "sqlite" in dtype:
-        # dbug(f"{fname=} is an sql file {dtype=}", 'ask') 
+        dbug(f"{fname=} is an sql file {dtype=}", 'ask') 
         # db = SQLiteDB(fname)
         # my_lol = db.fetchall()
         my_lol = get_sqlite_rows(fname)
@@ -4451,6 +4544,7 @@ def cat_file(fname, *args, prnt=False, lst=False, **kwargs):
         # dbug(called_from('verbose'))
         # dbug(my_lol[:3], 'ask')
         return my_lol
+    dbug('ask')
     # """--== SEP_LINE ==--""" #
     if ( "csv" in dtype or (csv_b or dat_b) ) and not raw_b:  #  or rtrn_type not in ("str", "string"):
         # dbug(f"This is being treated as a csv or a dat file: {fname} dtype: {dtype} csv_b: {csv_b} dat_b: {dat_b} {raw_b=} ...", 'ask')
@@ -4551,9 +4645,28 @@ def cat_file(fname, *args, prnt=False, lst=False, **kwargs):
     if xlsx:
         df = pd.read_excel(fname)
         return df
-    # """--== treat this as just a text file ==--"""
-    with open(fname, "r") as file:
-        text = file.read()
+    # """--== treat this as just text file ==--"""
+    # with open(fname, 'rb') as f:
+    #     header = f.read(16)
+    #     if header.startswith(b'SQLite format 3'):
+    dbug(dtype)
+    if "sql" in dtype:
+            import sqlite3
+            with sqlite3.connect(fname) as conn:
+                cursor = conn.cursor()
+                # Query all columns and rows from the devices table
+                cursor.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%';")
+                # fetchall() returns a list of tuples; convert each tuple to a list
+                text = [list(row) for row in cursor.fetchall()]
+                dbug(text, 'ask')
+    else:
+        try:
+            with open(fname, 'r', encoding='utf-8') as file:
+                text = file.read()
+        except UnicodeDecodeError:
+            # Fall back to latin-1 for other text files with non-utf8 bytes
+            with open(fname, 'r', encoding='latin-1') as file:
+                  text = file.read()
     if prnt:
         text = printit(text, boxed=boxed_b, centered=centered_b, title=title, footer=footer, box_clr=box_clr)
     # else:
@@ -8458,7 +8571,7 @@ def cnvrt(data, *args, **kwargs):
         return
     # """--== Init ==--"""
     dtype = data_type(data)  # this is essential!
-    # dbug(f"{dtype=} {data=} {called_from('v')} {rtrn_type=}")
+    # dbug(f"{dtype=} {data=} {called_from('v')} {rtrn_type=}", 'ask')
     post_selected = []
     lol = []
     usr_colnames = []
@@ -8475,16 +8588,22 @@ def cnvrt(data, *args, **kwargs):
     #     return
     # """--== deal with lol no conversion needed ==--"""
     # if dtype == 'lol':
+    # dbug(dtype, 'ask')
     if 'lol' in dtype:
         lol = data
         # dbug(lol[:3])
     # """--== deal with str which maybe a filename using cat_file ==--"""
-    # if dtype in ('fname', 'sqlite_file', 'file', 'dat_file', 'csv_file'):
-    if 'file' in dtype:
+    # dbug(dtype, 'prnt')
+    if "sqlite_file" in dtype:
+        # dbug("This is an sqlite file", 'ask')
+        lol = get_sqlite_rows(data)
+        # dbug(lol[:2], 'ask')
+    # dbug(dtype, 'prnt')
+    if 'file' in dtype and "sqlite_file" not in dtype:
         my_fname = data  # now this can be used later... see: rtrn_type = 'sqlite' below
-        # dbug(f"First test for fname? data: {data} dtype: {dtype} called_from: {called_from()}")
+        # dbug(f"First test for fname? data: {data} dtype: {dtype} called_from: {called_from()}", 'prnt')
         rows_lol = cat_file(data, delim=delimiter, purify=purify_b)
-        # dbug(rows_lol[:2])
+        # dbug(f"{rows_lol[:2]=}",'prnt')
         lol = [[str(item).strip() for item in row] for row in rows_lol]  # just in case; csv files don't properly handle this
         dtype = data_type(lol)
     # """--== deal with json ==--"""
@@ -8669,9 +8788,9 @@ def cnvrt(data, *args, **kwargs):
         if 'loD' in dtype:
             # dbug(f"fixing lol {dtype=} {lol=} {called_from('v')}",'ask')
             lol = fixlol(lol)
-            dtype = data_type(lol)
-            if dtype != "lol":
-                dbug(f"Please investigate...{dtype=} {lol=} {called_from('v')}", 'ask')
+            # dtype = data_type(lol)
+            # if dtype != "lol":
+                # dbug(f"Please investigate...{dtype=} {lol=} {called_from('v')}", 'ask')
         # dbug(new_lol)
         lol = new_lol
     # dbug(dtype)
@@ -10508,10 +10627,12 @@ def gtable(lol, *args, **kwargs):
         lines = boxed(lines, centered_txt=my_txt_center, title=mstr_title, footer=mstr_footer, box_clr=mstr_box_clr)
     # """--== SEP_LINE ==--""" #
     # lines = printit(lines, prnt=prnt, centered=centered_b, shadowed=shadowed)
+    # dbug(lines)
     # """--== SEP_LINE ==--""" #
     new_lines = lines
     if write_csv != "":
         CSV_FILE = write_csv
+        # dbug(CSV_FILE)
         with open(CSV_FILE, 'w', newline='\n') as f:
             # if we used import csv then use next 2 lines
             # writer = csv.writer(f)
@@ -11551,7 +11672,8 @@ def conditionals(data, my_conditions, *args, **kwargs):
             - 'if col(xxx) = 5 then [yellow]col(yyy)[/]'  # if/then condition color coding example
             - 'col(xxx) * 4 equals col(yyy)'              # calc equals condition example (if col(yyy) does not exist it will be added to the data)
             - 'col(xxx) < 1.5 then delete                 # this will delete a row that matches the condition of col(xxx) < 1.5 it acts as a conditional filter on data
-            - "'A' in col(fml_sr) then [green!]col(fml_sr)[/]"  # if an 'A' ins in the col(fml_sr) value then make it green
+            - "'A' in col(fml_sr) then [green!]col(fml_sr)[/]"  # if an 'A' is in the col(fml_sr) value then make it green
+            - f"if {delta_days} * col(strike) / 30 > col(ask) * 100 then [yellow! on grey50]col(ask)[/]"  # the f-string gets processed first before submission to eval
             - see the notes below!!!
     notes:
         - this function literally does eval() on the left side of the equation for every row and (after the col(XXX) has been replaced with that the val held in that column)
@@ -11791,7 +11913,7 @@ def conditionals(data, my_conditions, *args, **kwargs):
             # dbug(f"{cmp=} {rslt=}", 'ask')
             try:
                 rslt = eval(f"{cmp}")  # <--- where the rubber hits the road
-                # dbug(f"cmp: {cmp} rslt: {rslt} {called_from('v')}")
+                # dbug(f"cmp: {cmp} rslt: {rslt} {called_from('v')}", 'ask')
             except Exception:  # as Error:
                 # dbug(f"Failed to eval(cmp) cmp: {cmp} rslt: {rslt} this might be expected")
                 # dbug(orig_condition)
@@ -16331,25 +16453,53 @@ def gplot(data, *args, **kwargs):
     endpoints = arg_val(['endpoints', 'startend', 'startstop', 'endpts'], args, kwargs, dflt=False)
     ask_b = arg_val(['ask', 'ask_b'], args, kwargs, dflt=None)  # TODO WIP
     # dbug(f"{ask_b=} {args=} {kwargs=} {called_from('v')}", 'ask')
+    pb_lines = arg_val(['pb', 'pblines', 'pullback', 'pullbacks', 'corrections'], args, kwargs, dflt=False)
     # === local function(s) === #
     if not show:
         import matplotlib
         matplotlib.use('Agg')  # for headless servers
-    # #################################################
     def calculate_moving_average(col_data, window_size):
-        # #############################################
-        if len(col_data) < window_size:
-            raise ValueError("Data length must be greater than or equal to the window size")
-        first_val = col_data[0]
-        moving_averages = [first_val] * (window_size - 1)
-        # dbug(moving_averages)
-        for i in range(len(col_data) - window_size + 1):
-            window = col_data[i: i + window_size]
-            column_values = [float(val) for val in window]
-            average = sum(column_values) / window_size
-            moving_averages.append(average)
+        moving_averages = []
+        for i in range(len(col_data)):
+            if i < window_size - 1:
+                moving_averages.append(None)
+            else:
+                window = col_data[i - window_size + 1 : i + 1]
+                column_values = [float(val) for val in window]
+                average = sum(column_values) / window_size
+                moving_averages.append(average)
         return moving_averages
-        # ### EOB def calculate_moving_average(col_data, window_size): ### #
+    # # #################################################
+    # def calculate_moving_average(col_data, window_size):
+    #     # #############################################
+    #     moving_averages = []
+    #     for i in range(len(col_data)):
+    #         if i < window_size - 1:
+    #             # Not enough data points yet for the full window
+    #             moving_averages.append(None)
+    #         else:
+    #             # Grab the window ending at the current index 'i'
+    #             window = col_data[i - window_size + 1 : i + 1]
+    #             column_values = [float(val) for val in window]
+    #             average = sum(column_values) / window_size
+    #             moving_averages.append(average)
+    #     return moving_averages
+    #     # ### EOB def calculate_moving_average(col_data, window_size): ### #
+    # # #################################################
+    # def calculate_moving_average(col_data, window_size):
+    #     # #############################################
+    #     if len(col_data) < window_size:
+    #         raise ValueError("Data length must be greater than or equal to the window size")
+    #     first_val = col_data[0]
+    #     moving_averages = [first_val] * (window_size - 1)
+    #     # dbug(moving_averages)
+    #     for i in range(len(col_data) - window_size + 1):
+    #         window = col_data[i: i + window_size]
+    #         column_values = [float(val) for val in window]
+    #         average = sum(column_values) / window_size
+    #         moving_averages.append(average)
+    #     return moving_averages
+    #     # ### EOB def calculate_moving_average(col_data, window_size): ### #
     # === Validate === #
     if isempty(data):
         dbug(f"Submitted data: [{data}] appears to be empty {called_from('verbose')}... returning...")
@@ -16409,6 +16559,10 @@ def gplot(data, *args, **kwargs):
                     dbug(f"{Error=} {dtfmt=} {row[0]=}")
     else:
         dates = [row[0] for row in rows]
+    # --- dbug and possible fixes --- #
+    #  Ensure Chronological Order (Oldest to Newest)  #
+    rows.reverse()
+    dates.reverse()
     # === Y Plot lists === #
     col_d = {}
     subplot_l = []
@@ -16428,8 +16582,8 @@ def gplot(data, *args, **kwargs):
             mins_l.append(min(col_d[col]))
             # === Moving Averages === #
             if mavg:
-                col_d['ma50'] = calculate_moving_average(col_d[col], 50)
-                col_d['ma200'] = calculate_moving_average(col_d[col], 200)
+                col_d[f'{col}_ma50'] = calculate_moving_average(col_d[col], 50)
+                col_d[f'{col}_ma200'] = calculate_moving_average(col_d[col], 200)
         if col == subplot_name:
             subplot_l = [float(row[n].replace(",","")) for row in rows]
     top_plt_max = max(maxs_l)
@@ -16446,9 +16600,43 @@ def gplot(data, *args, **kwargs):
     # top_plt.plot(,)
     # ax = plt.subplots(2, 1, figsize=(15, 8))  # rows, cols for subplots; width, height for both figure and axes objects
     plt.ticklabel_format(style='plain')  # gets rid of the le6 and fixes Y scale numbers but only affects top chart
+    # --- dbug --- #
+    # global DEBUG
+    # DEBUG = True
+    # dbug(f"{mavg=}")
+    # dbug(f"{pb_lines=}")
+    # dbug(f"Dates len: {len(dates)}, MA50 len: {len(col_d.get('close_ma50', []))}")
+    # dbug(f"Last 5 dates: {dates[-5:]}")
+    # dbug(f"Last 5 MA50 values: {col_d.get('close_ma50', [])[-5:]}")
     # == plot lines == #
     for col in list(col_d.keys()):
         top_plt.plot(dates, col_d[col], label=col)
+    # === Pull-back lines === #
+    if pb_lines:
+        x_val = dates[0]
+        try:
+            correction = round(0.9 * float(top_plt_max), 2)  # 10% pull back
+        except Exception as Error:
+            correction = 0
+            dbug(Error)
+
+        top_plt.axhline(y=correction, color='magenta', linestyle="--", linewidth=2)
+        top_plt.text(x_val, correction, " Correction [10%]", va='center', ha='left', backgroundcolor='w', fontsize=9, fontweight='bold')
+
+        # bear mrkt (20%)
+        bear = 0.8 * top_plt_max
+        top_plt.axhline(y=bear, color='darkorange', linestyle="-.", linewidth=2)
+        top_plt.text(x_val, bear, " Bear [20%]", va='center', ha='left', backgroundcolor='w', fontsize=9, fontweight='bold')
+
+        # superbear mrkt (30%)
+        superbear = 0.7 * top_plt_max
+        top_plt.axhline(y=superbear, color='crimson', linestyle="-.", linewidth=2)
+        top_plt.text(x_val, superbear, " SuperBear [30%]", va='center', ha='left', backgroundcolor='w', fontsize=9, fontweight='bold')
+
+        # ultrabear mrkt (40%)
+        uberbear = 0.6 * top_plt_max
+        top_plt.axhline(y=uberbear, color='purple', linestyle=":", linewidth=2)
+        top_plt.text(x_val, uberbear, " UberBear [40%]", va='center', ha='left', backgroundcolor='w', fontsize=9, fontweight='bold')
     # """--== labels & title ==--"""
     # plt.xlabel("Time")
     plt.xlabel(colnames[0])
@@ -16521,8 +16709,10 @@ def gplot(data, *args, **kwargs):
         v_offset = diff/10
         # dbug(v_offset)
         for col in list(col_d.keys()):
-            if col.startswith("ma"):
-                continue  # skip moving averages
+            # if col.startswith("ma"):
+                # continue  # skip moving averages
+            if "_ma" in col:
+                continue  # <--- THIS IS WHERE IT GOES: skips moving averages so it only annotates raw data columns
             max_val = max(col_d[col])
             # dbug(max_val)
             max_indx = col_d[col].index(max_val)
@@ -16580,7 +16770,7 @@ def gplot(data, *args, **kwargs):
 # ####################################
 def quick_plot(data, *args, **kwargs):
     # ################################
-    """n
+    """
     purpose: quick display of data in  a file or in dataframe
         displays a plot on a web browser if requested
     required: data: df | str (filename: csv or dat filename) | list (of lists)
@@ -16914,7 +17104,7 @@ def quick_plot(data, *args, **kwargs):
             bot_plt.fill_between(df.index, df[subplot], label=subplot, color="blue", facecolor='grey')
             bot_plt.legend(loc="upper right")
             # plt.subplots_adjust(hspace=1)  # make no diff???
-        # """--== SEP_LINE ==--"""
+        # """--== pull_back lines ==--"""
         if pb_lines:
             # indx_len = len(df.index)
             x_val = df.index[0]
