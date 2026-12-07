@@ -39,37 +39,46 @@
 # #####################################
 
 # ### IMPORTS ### #
-import os
-import sys
-import shutil
-import glob
-import re
-import subprocess
-from datetime import datetime  # , date
-# from math import ceil
-import math
-# from urllib.request import urlopen
-import inspect
-from inspect import getframeinfo, currentframe
-from docopt import docopt
-import time
-# import requests
-import threading
-# import configparser
-import itertools
+import ast
+
 # import pandas as pd
 # import sqlite3
 import functools  # used by func_call() wrapper
-import ast
+import glob
+
+# from urllib.request import urlopen
+import inspect
+
+# import configparser
+import itertools
 import logging
 
+# from math import ceil
+import math
+import os
+import re
+import shutil
+import subprocess
+import sys
+
+# import requests
+import threading
+import time
+from datetime import datetime  # , date
+from inspect import currentframe, getframeinfo
+
+from docopt import docopt
+try:
+    from wcwidth import wcswidth as _wcswidth, wcwidth as _wcwidth
+except ImportError:
+    _wcswidth = _wcwidth = None
 
 # ### DUNDERS ### #
 VERSION = '0.1.7' 
 version = VERSION + __file__  # VERSION
 
 # ### GLOBALS ### #
-# DEBUG = False
+__DEBUG__ = False
 dtime = datetime.now().strftime("%Y%m%d-%H%M")
 FULL_PATH_SCRIPT = __file__
 SCRIPT = os.path.basename(__file__)
@@ -569,8 +578,7 @@ class SQLiteDB:
         - db.update(tablename, data, where)   
         - db.delete(tablename, where):
         - db.fetchall(tablename, query)
-        - db.fetchone(tablename, query)
-        - db.get_colnames(tablename)
+        - db.fetchone(tablename, query) - db.get_colnames(tablename)
         - db.execute(tablename, query)
         - db.drop_table(tablename)
         - db.close()
@@ -1783,11 +1791,12 @@ def dbug(msg, *args, depth=1, **kwargs):
     prnt_b = ask_b or bool(arg_val(["prnt", "verbose", "print", "show"], args, kwargs, dflt=False))
     box_b = arg_val(["box","boxed","list","lst"], args, kwargs, dflt=False)
     box_clr = arg_val(['box_clr','box_color'], args, kwargs, dflt="")
+    centered_b = arg_val(["cntr","center","centered"], args, kwargs, dflt=False)
     # --- 'here' guard fence --- #
-    if msg == 'ask':
+    if isinstance(msg, str) and msg == 'ask':
         ask_b = True
         msg = ""
-    if msg == 'here':
+    if isinstance(msg, str) and msg == 'here':
         stack = inspect.stack()
         if len(stack) >= depth + 1:
             caller_frame = stack[depth]
@@ -1803,8 +1812,11 @@ def dbug(msg, *args, depth=1, **kwargs):
     except (ValueError, AttributeError):
         caller_globals = {}
     # --- set isdebug and islog --- #
+    # Check if module-level __DEBUG__ is turned on in gtoolz
+    module_debug = globals().get('__DEBUG__', False)
     debug_setting = caller_globals.get('DEBUG', globals().get('DEBUG', False))
-    isdebug = debug_setting and str(debug_setting).upper() != "OFF"
+    isdebug = (module_debug or debug_setting) and str(debug_setting).upper() != "OFF" and str(module_debug).upper() != "OFF"
+    # isdebug = debug_setting and str(debug_setting).upper() != "OFF"
     log_setting = caller_globals.get('LOG', globals().get('LOG', False))
     islog = log_setting and str(log_setting).upper() != "OFF"
     # --- general guard test --- #
@@ -1855,7 +1867,7 @@ def dbug(msg, *args, depth=1, **kwargs):
         # --- do print --- #
         if isdebug or prnt_b:
             formatted_out = f"[{RED}DEBUG{RESET}] {display_msg}{RESET}"
-            print(clr_coded(formatted_out), flush=True)
+            printit(clr_coded(formatted_out), centered=centered_b)
         # --- islog --- # 
         if islog:
             logger = logging.getLogger()
@@ -2253,8 +2265,9 @@ def write_file(contents=[], fname="",*args, **kwargs):
     arch_d = arg_val(["arch"], args, kwargs, dflt={})
     dict_b = arg_val(["dict", "dictionary"], args, kwargs, dflt={})
     # """--== Local Import(s) ==--"""
-    import shutil
     import csv  # built-in
+    import shutil
+
     from gtoolz import file_exists
     # import pandas as pd
     # """--== Init ==--"""
@@ -2287,7 +2300,7 @@ def write_file(contents=[], fname="",*args, **kwargs):
             # data = eval(data)
             contents = [str(contents[1:-1])]
         if file_exists(contents):
-            with open(fname, "r") as f:
+            with open(fname) as f:
                 contents = f.readlines()
             # contents = cat_file(contents)
             # dbug(contents, 'ask')
@@ -3137,7 +3150,8 @@ def hl_substring(text, substring="", color_code='\033[91m'):
     highlight_end = '\033[m'
     # Use re.sub with re.IGNORECASE flag
     # re.escape is used to handle any special regex characters in the substring; \\g<0> is a back-reference that refers to the entire matched substring, preserving its original case
-    pattern = r"{}".format(re.escape(substring))
+    # pattern = r"{}".format(re.escape(substring))
+    pattern = rf"{re.escape(substring)}"
     highlighted_string = re.sub( pattern, f"{highlight_start}\\g<0>{highlight_end}", text, flags=re.IGNORECASE)
     # dbug(f"{parse_codes(highlighted_string)=}")
     return highlighted_string
@@ -3204,12 +3218,12 @@ def handleCFG(cfg_file="", section="", key="", *args, **kwargs):
                     # dbug(f"Chkg k: {k}")
                     rtrn = cfg_d[my_section][k]
                 # rtrn = cfg_d[section][key]
-                dbug(f"Returning {rtrn}")
+                dbug(f"Returning {rtrn}", 'ask')
                 return rtrn
             except Exception:
                 # dbug(cfg_d)
                 # dbug(f"Exception Error: {repr(Error)}")
-                dbug(f"Returning {dflt}")
+                dbug(f"Returning {dflt}", 'ask')
                 return dflt
     if isinstance(cfg_file, str):
         # dbug("ummm we are here", 'ask')
@@ -3249,6 +3263,7 @@ def handleCFG(cfg_file="", section="", key="", *args, **kwargs):
     if not file_exists(cfg_file) and 'file' in my_type:
         if prnt:
             dbug(f"Failed to find cfg_file: [{cfg_file}] ... please investigate...")
+        dbug("Returning None... ", 'ask')
         return None
     if cfg_file == "":
         # dbug()
@@ -3273,6 +3288,7 @@ def handleCFG(cfg_file="", section="", key="", *args, **kwargs):
         if all([file_exists(f) for f in cfg_file]):
             if prnt:
                 dbug(f"cfg_file not found (cfg_file: {cfg_file})... returning None ...")
+                return
         # cfg_file = os.path.splitext(__file__)[0]
         # cfg_file += ".cfg"
         if prnt:
@@ -3281,12 +3297,13 @@ def handleCFG(cfg_file="", section="", key="", *args, **kwargs):
             dbug("No cfg_file(s)... returning...")
             if askYN(f"Would you like to edit one: {bname}.toml", "y", 'centered'):
                 do_edit(bname + ".toml")
+            dbug("Returning None ....", 'ask')
             return None
         else:
             # dbug("Begin handleCFG(cfg_files) ... one or more cfg_files")
             cfg_d = handleCFG(cfg_files)
             # dbug(cfg_d)
-            # dbug(f"returning {cfg_d=}", 'noask')
+            dbug(f"returning {cfg_d=}", 'ask')
             return cfg_d
     # dbug(f"{my_type=} {file_type=} {cfg_d=}", 'ask')
     # """--== Markdown (aka md or markdown) ==--""" #
@@ -3306,7 +3323,7 @@ def handleCFG(cfg_file="", section="", key="", *args, **kwargs):
                 content_l.pop(0)
             # dbug(content_l, 'prnt', 'boxed', 'ask', title=f"debugging {called_from('v')}", footer=dbug('here'), box_clr='red!')  # debugging only
         else:
-            with open(cfg_file, "r") as f:
+            with open(cfg_file) as f:
                 content_l = f.readlines()
         # dbug(data_type(content_l))
         # dbug(content_l, 'boxed', 'ask', title=f"debugging {called_from('v')}", footer=dbug('here'), box_clr='red!')  # debugging only
@@ -3371,7 +3388,7 @@ def handleCFG(cfg_file="", section="", key="", *args, **kwargs):
         #     my_type = 'toml'
         # sec_sep = content_l[0]
         # """--== return ==--""" #
-        # dbug(f"{cfg_file=} returning {md_d=} {my_type=}")
+        dbug(f"{cfg_file=} returning {md_d=} {my_type=}", 'ask')
         return md_d
     # """--== env type ==--""" #
     # dbug(f"{called_from('verbose')}", 'ask')
@@ -3393,7 +3410,7 @@ def handleCFG(cfg_file="", section="", key="", *args, **kwargs):
         # """--== experiment my way instead of configparser ==--""" #
         lines = cat_file(cfg_file, 'lst', purify=True)
         if not lines:
-            dbug("Apologies... found nothing in {cfg_file=}... returning...")
+            dbug("Apologies... found nothing in {cfg_file=}... returning...", 'ask')
             return
         lines = [line for line in lines if re.search(r"\[.*?\]|[=:]", line)]
         # dbug(lines)
@@ -3521,14 +3538,14 @@ def handleCFG(cfg_file="", section="", key="", *args, **kwargs):
         if my_section in list(cfg_d.keys()):
             cfg_d = cfg_d[my_section]
         else:
-            dbug(f"my_section:{my_section} not found in list(cfg_d.keys():{list(cfg_d.keys())}")
+            dbug(f"my_section:{my_section} not found in list(cfg_d.keys():{list(cfg_d.keys())}", 'ask')
             return
     if my_key != "":
         # kv_cols(cfg_d, 4, 'prnt', title="debugging", footer=dbug('here'))
         if my_key in cfg_d:
             cfg_d = cfg_d[my_key]  # assumes section done above
         else:
-            dbug(f"Failed to find my_key: {my_key}")
+            dbug(f"Failed to find my_key: {my_key}", 'ask')
             return
     # dbug(f"Returning: {cfg_d} using file: {cfg_file} my_type: {my_type} EOB")
     # """--== Now let's turn what looks like a list into a python list ==--""" #
@@ -3560,7 +3577,7 @@ def handleCFG(cfg_file="", section="", key="", *args, **kwargs):
         if mtch:
             cfg_d = eval(mtch.group(1))
     # """--== Return ==--""" #
-    # dbug(f"returning {cfg_d=}")
+    # dbug(f"returning {cfg_d=}", 'ask')
     return cfg_d
     # ### EOB def handleCFG(cfg_file=""): ### #
 
@@ -3579,9 +3596,9 @@ def browseit(url="http://localhost/", *args, **kwargs):
     notes: none
     """
     # """--== Imports ==--"""
-    import webbrowser
     import http.server
     import socketserver
+    import webbrowser
     # """--== Debugging ==--"""
     dbug(f"{args=} {kwargs=} {called_from('v')}")
     # """--== Config ==--""" #
@@ -4544,14 +4561,14 @@ def cat_file(fname, *args, prnt=False, lst=False, **kwargs):
         # dbug(called_from('verbose'))
         # dbug(my_lol[:3], 'ask')
         return my_lol
-    dbug('ask')
+    # dbug('ask')
     # """--== SEP_LINE ==--""" #
     if ( "csv" in dtype or (csv_b or dat_b) ) and not raw_b:  #  or rtrn_type not in ("str", "string"):
         # dbug(f"This is being treated as a csv or a dat file: {fname} dtype: {dtype} csv_b: {csv_b} dat_b: {dat_b} {raw_b=} ...", 'ask')
         # my_rows = []
         # if dtype in ('cat_file'):
             # dbug(dtype)
-        with open(fname, "r", newline='\n') as csvfile:
+        with open(fname, newline='\n') as csvfile:
             lines = csvfile.readlines()
         # dbug(len(lines))
         if lines[0].startswith("#"):
@@ -4630,7 +4647,7 @@ def cat_file(fname, *args, prnt=False, lst=False, **kwargs):
         return rows
     if raw_b:
         # dbug(f"Processing {raw_b=} {lst_b=} {rtrn_type=}")
-        with open(fname, "r", newline='\n') as f:
+        with open(fname, newline='\n') as f:
             # dbug(f"{lst_b=}")
             if not lst_b:
                 text = f.read()
@@ -4649,7 +4666,7 @@ def cat_file(fname, *args, prnt=False, lst=False, **kwargs):
     # with open(fname, 'rb') as f:
     #     header = f.read(16)
     #     if header.startswith(b'SQLite format 3'):
-    dbug(dtype)
+    # dbug(dtype)
     if "sql" in dtype:
             import sqlite3
             with sqlite3.connect(fname) as conn:
@@ -4661,11 +4678,11 @@ def cat_file(fname, *args, prnt=False, lst=False, **kwargs):
                 dbug(text, 'ask')
     else:
         try:
-            with open(fname, 'r', encoding='utf-8') as file:
+            with open(fname, encoding='utf-8') as file:
                 text = file.read()
         except UnicodeDecodeError:
             # Fall back to latin-1 for other text files with non-utf8 bytes
-            with open(fname, 'r', encoding='latin-1') as file:
+            with open(fname, encoding='latin-1') as file:
                   text = file.read()
     if prnt:
         text = printit(text, boxed=boxed_b, centered=centered_b, title=title, footer=footer, box_clr=box_clr)
@@ -4811,7 +4828,7 @@ def purify(content, *args, **kwargs):
         file = os.path.expanduser(file)
         if file_exists(file):
             # dbug(f"assuming this is a filename: {file} and it exists")
-            with open(file, "r") as myfile:
+            with open(file) as myfile:
                 if os.path.getsize(file) == 0:
                     dbug(f"file: {file} appears to be empty... returning...")
                     return None
@@ -4940,7 +4957,7 @@ def matched_lines(filename, pattern, upto=1):
         if not file_exists(filename):
             dbug(f"Failed to find file: {filename}... please investigate... called_from: {called_from()} returning")
             return
-        with open(filename, "r", encoding="utf-8") as f:
+        with open(filename, encoding="utf-8") as f:
             lines = f.readlines()
     matched_l = []
     # line_n = 1
@@ -5030,6 +5047,7 @@ def pivot(data, *args, **kwargs):
         transposed_lol.append(row)
     data = transposed_lol
     return data
+    # ### EOB def pivot(data, *args, **kwargs): ### #
 
 
 # #####################################
@@ -5834,6 +5852,7 @@ def sayit(msg="", *args, prnt=True, **kwargs):
         # dbug(msg)
     if this_module == 'piper':
         import wave  # builtin
+
         from piper import PiperVoice, SynthesisConfig
         out_file = 'test.wav'
         # syn_config = SynthesisConfig(length_scale=1.5, volume=0.8) # Example configuration
@@ -6949,6 +6968,14 @@ def nclen(line, *args, **kwargs):
     # ddbug(f"returning nclen: {nclen}")
     return nclen
 
+def disp_width(s):
+    """Terminal display width of a code-free string."""
+    if s.isascii() or _wcswidth is None:
+        return len(s)
+    w = _wcswidth(s)
+    if w < 0:   # wcswidth returns -1 if it hits a control char (tab, newline, etc.)
+        w = sum(max(_wcwidth(c), 0) for c in s)
+    return w
 
 # ####################################
 def parse_codes(msg, rtrn_type='dict', *args, **kwargs):
@@ -7008,16 +7035,18 @@ def parse_codes(msg, rtrn_type='dict', *args, **kwargs):
     if rtrn_type in ('string', 'str', 'joined', 'stripped', 'nocode', 'escaped', 'escape'):
         rtrn = "".join(elems_l)
     if rtrn_type in ('nclen', 'len', 'length'):
-        rtrn = len("".join(elems_l))
-        # final fix for unicode chars
-        has_special_chars = any(contains_emoji(elem) for elem in elems_l)
-        if has_special_chars:
-            try:
-                import wcwidth 
-                rtrn = wcwidth.wcswidth("".join(elems_l))
-            except Exception as Error:
-                dbug(f"Please consider installing module wcwidth {Error=}")
-        # dbug(type(rtrn))
+        rtrn = disp_width("".join(elems_l))
+    # if rtrn_type in ('nclen', 'len', 'length'):
+    #     rtrn = len("".join(elems_l))
+    #     # final fix for unicode chars
+    #     has_special_chars = any(contains_emoji(elem) for elem in elems_l)
+    #     if has_special_chars:
+    #         try:
+    #             import wcwidth
+    #             rtrn = wcwidth.wcswidth("".join(elems_l))
+    #         except Exception as Error:
+    #             dbug(f"Please consider installing module wcwidth {Error=}")
+    #     # dbug(type(rtrn))
     # ddbug(f"{rtrn_type=}")
     # """--== return ==--""" #
     # dbug(f"{rtrn_type=} {rtrn=} {repr(msg)=}" )
@@ -8696,7 +8725,7 @@ def cnvrt(data, *args, **kwargs):
         # dbug(lol[:3])
         if not flag_done:
             orig_colnames = list(df.columns.tolist())
-            lol.insert(0, orig_colnames)
+            # lol.insert(0, orig_colnames)
             # dbug(lol[:3])
         # dbug(lol[:3])
         # gtable(lol[:3], 'prnt', 'hdr', title=f"debugging has1col: {has1col} and hasindex: {hasindex}", footer=dbug('here'))
@@ -8895,7 +8924,7 @@ def cnvrt(data, *args, **kwargs):
         # dbug(colnames)
     # dbug(pivot_b)
     if not pivot_b:
-        # dbug(f"pivot_b: {pivot_b} usr_colnames: {usr_colnames} lol[0]: {lol[0]} TODO: this needs work")
+        # dbug(f"pivot_b: {pivot_b} usr_colnames: {usr_colnames} lol[0]: {lol[0]} TODO: this needs work", 'prnt')
         if not isempty(usr_colnames):  # and len(colnames) == len(lol[0]):
             if usr_colnames != lol[0] and len(colnames) == len(lol[0]):
                 lol.insert(0, colnames)
@@ -8904,7 +8933,7 @@ def cnvrt(data, *args, **kwargs):
                 lol[0] = usr_colnames
             colnames = lol[0]
     # dbug(colnames)
-    # dbug(f"orig_colnames: \n{orig_colnames} \ncolnames: \n{colnames} \nlol[0]: \n{lol[0]}")
+    # dbug(f"orig_colnames: \n{orig_colnames} \ncolnames: \n{colnames} \nlol[0]: \n{lol[0]}", 'ask')
     # """--== pre-raw... now manage tail if it is set ==--"""
     if not isempty(tail):
         tail_data = lol[-tail:]
@@ -8990,7 +9019,8 @@ def cnvrt(data, *args, **kwargs):
             # dbug(lol)
     else:  # ie: pivot_b is True
         # dbug(f"Run {lol[:2]=} {data_type(lol)=} through cnvrt now before it gets pivoted {pivot_b=} but with human and rnd params/args and no pivot... kudgy but works")
-        lol = cnvrt(lol, human=human, rnd=rnd, neg=neg)  # we do this because pivot changes the colnames
+        # lol = cnvrt(lol, human=human, rnd=rnd, neg=neg)  # we do this because pivot changes the colnames
+        lol = _format_lol_nums(lol, human=human, rnd=rnd, neg=neg)
     # printit(" ".join(lol[1]), 'boxed', title='debugging', footer=dbug('here'))
     # """--== sortby ==--"""
     # dbug(f"{len(lol)=} {lol[:3]=}")
@@ -9284,45 +9314,80 @@ def cnvrt(data, *args, **kwargs):
     # """--== pivot ==--"""
     # dbug(dtype)
     if pivot_b:
-        # dbug(f"before pivot\n colnames: {colnames}\n lol[:2]: {lol[:2]}\n usr_colnames: {usr_colnames}\n selected_cols: {selected_cols}")
-        # dbug(colnames)
-        col1_name = colnames[0]
-        # dbug(col1_name)
-        my_colnames = [col1_name] + selected_cols
-        # dbug(my_colnames)
         lol = pivot(lol)  # <-- where the rubber hits the road
-        # dbug(f"after pivot rows={len(lol)} cols={len(lol[0])}\n colnames: {colnames}\n lol[:2]: {lol[:2]}\n usr_colnames: {usr_colnames}\n selected_cols: {selected_cols}")
-        # dbug(lol[:3])
-        # colnames = lol[0]
-        # dbug(colnames)
-        if not isempty(usr_colnames):
-            # dbug(usr_colnames)
+        if not isempty(lol) and not isempty(usr_colnames):
             if len(lol[0]) == len(usr_colnames):
-            # if len(lol) == len(usr_colnames):
-                colnames = usr_colnames
-                lol.insert(0, usr_colnames)
-                # dbug(f"usr_colnames: {usr_colnames} inserted")
+                hdr_row = list(usr_colnames)
+                lol.insert(0, hdr_row)
+                colnames = hdr_row
             else:
-                # dbug(usr_colnames)
-                # dbug(lol[0])
-                dbug(f"Problem... pivot_b: {pivot_b} len(lol[0]):{len(lol[0])} != len(usr_colnames):{len(usr_colnames)} {called_from('verbose')} rows={len(lol)}... skipping inserting colnames")
-                dbug(lol[:3])
-                # dbug(lol[:2], 'lst')
+                dbug(
+                    f"Problem... pivot_b: {pivot_b} len(lol[0]):{len(lol[0])} "
+                    f"!= len(usr_colnames):{len(usr_colnames)} "
+                    f"{called_from('verbose')} rows={len(lol)}... skipping inserting colnames"
+                )
+                dbug(lol[:3], 'ask')
+                colnames = lol[0]
+        elif not isempty(lol):
+            colnames = lol[0]
         if len(post_selected) > 0:
             selected_cols = [colname.strip() for colname in selected_cols]
             missing_cols_l = [item for item in selected_cols if item not in lol[0]]
             post_selected = [colname.strip() for colname in selected_cols]
             missing_postcols_l = [item for item in post_selected if item not in lol[0]]
             if len(missing_cols_l) > 0 or len(missing_postcols_l) > 0:
-                dbug(f"Here is a list of missing selected cols: {missing_cols_l} missing from colnames: {colnames}\n and missing from post pivot colnames: \n  colnames available lol[0]: {lol[0]} {called_from()}" )
+                dbug(
+                    f"Here is a list of missing selected cols: {missing_cols_l} "
+                    f"missing from colnames: {colnames}\n and missing from post pivot "
+                    f"colnames: \n  colnames available lol[0]: {lol[0]} {called_from()}"
+                )
                 return None
             else:
-                my_colnames = lol[0]
-                # dbug(my_colnames)
+                filtered_hdr = [i for i in post_selected]
                 lol = [[ln[lol[0].index(i)] for i in post_selected] for ln in lol]
-                lol.insert(0, my_colnames)
-        # dbug(f"after pivot\n colnames: {colnames}\n lol[0]: {lol[:2]}\n usr_colnames: {usr_colnames}\n selected_cols: {selected_cols}")
-        colnames = my_colnames 
+                lol.insert(0, filtered_hdr)
+                colnames = filtered_hdr
+                
+    # if pivot_b:
+    #     # dbug(f"before pivot\n colnames: {colnames}\n lol[:2]: {lol[:2]}\n usr_colnames: {usr_colnames}\n selected_cols: {selected_cols}")
+    #     # dbug(colnames)
+    #     col1_name = colnames[0]
+    #     # dbug(col1_name)
+    #     my_colnames = [col1_name] + selected_cols
+    #     # dbug(my_colnames)
+    #     lol = pivot(lol)  # <-- where the rubber hits the road
+    #     # dbug(f"after pivot rows={len(lol)} cols={len(lol[0])}\n colnames: {colnames}\n lol[:2]: {lol[:2]}\n usr_colnames: {usr_colnames}\n selected_cols: {selected_cols}")
+    #     # dbug(lol[:3])
+    #     # colnames = lol[0]
+    #     # dbug(colnames)
+    #     if not isempty(usr_colnames):
+    #         # dbug(usr_colnames)
+    #         if len(lol[0]) == len(usr_colnames):
+    #         # if len(lol) == len(usr_colnames):
+    #             colnames = usr_colnames
+    #             lol.insert(0, usr_colnames)
+    #             # dbug(f"usr_colnames: {usr_colnames} inserted")
+    #         else:
+    #             # dbug(usr_colnames)
+    #             # dbug(lol[0])
+    #             dbug(f"Problem... pivot_b: {pivot_b} len(lol[0]):{len(lol[0])} != len(usr_colnames):{len(usr_colnames)} {called_from('verbose')} rows={len(lol)}... skipping inserting colnames")
+    #             dbug(lol[:3])
+    #             # dbug(lol[:2], 'lst')
+    #     if len(post_selected) > 0:
+    #         selected_cols = [colname.strip() for colname in selected_cols]
+    #         missing_cols_l = [item for item in selected_cols if item not in lol[0]]
+    #         post_selected = [colname.strip() for colname in selected_cols]
+    #         missing_postcols_l = [item for item in post_selected if item not in lol[0]]
+    #         if len(missing_cols_l) > 0 or len(missing_postcols_l) > 0:
+    #             dbug(f"Here is a list of missing selected cols: {missing_cols_l} missing from colnames: {colnames}\n and missing from post pivot colnames: \n  colnames available lol[0]: {lol[0]} {called_from()}" )
+    #             return None
+    #         else:
+    #             my_colnames = lol[0]
+    #             # dbug(my_colnames)
+    #             lol = [[ln[lol[0].index(i)] for i in post_selected] for ln in lol]
+    #             lol.insert(0, my_colnames)
+    #     # dbug(f"after pivot\n colnames: {colnames}\n lol[0]: {lol[:2]}\n usr_colnames: {usr_colnames}\n selected_cols: {selected_cols}")
+    #     colnames = my_colnames 
     # dbug(f"lol[:3]: {lol[:3]} len(lol): {len(lol)} {called_from()}", 'ask')
     # gtable(lol, 'prnt', 'noask', nocnvrt=True, title=f"dbug {called_from('v')}", footer=dbug('here'), box_clr='red!', col_limit=25)  # debugging only
     # """--== post-pivot neg, rnd, human ==--"""
@@ -9552,6 +9617,41 @@ def fix_loD(data_list, fill_value="nan"):
     matrix.insert(0, all_columns)
     # dbug(f"returning matrix {data_type(matrix)=}",'ask')
     return matrix
+
+
+def _format_lol_nums(lol, human=False, rnd="", neg=False):
+    if isempty(lol) or (isempty(rnd) and isempty(human) and isempty(neg)):
+        return lol
+    hdr = lol[0]
+    rnd_l = list(rnd.keys()) if isinstance(rnd, dict) else []
+    out_lol = [hdr]
+    for row in lol[1:]:
+        new_row = []
+        for col_num, elem in enumerate(row):
+            orig_elem = elem
+            codes_l = parse_codes(elem, "list")
+            prefix = codes_l[0]
+            suffix = codes_l[-1]
+            clean_elem = parse_codes(elem, "escaped")
+            if isnumber(clean_elem, "human"):
+                my_human = True if isinstance(human, bool) and human else ""
+                my_rnd = True if isinstance(rnd, bool) and rnd else rnd
+                my_neg = True if isinstance(neg, bool) and neg else ""
+
+                col_name = hdr[col_num] if col_num < len(hdr) else ""
+                if isinstance(human, list) and col_name in human:
+                    my_human = True
+                if isinstance(neg, list) and col_name in neg:
+                    my_neg = True
+                if col_name in rnd_l:
+                    my_rnd = rnd[col_name]
+                formatted = cond_num(clean_elem, human=my_human, rnd=my_rnd, neg=my_neg)
+                elem = f"{prefix}{formatted}{suffix}"
+                if not isnumber(elem) and len(codes_l) > 2:
+                    elem = orig_elem
+            new_row.append(elem)
+        out_lol.append(new_row)
+    return out_lol
 
 
 # #########################################################################
@@ -9845,7 +9945,8 @@ def gtable(lol, *args, **kwargs):
                 if len(chunk) == len(lol[0]):
                     lol.append(chunk)
             options = {'prnt': True, 'hdr': True, 'centered': True, 'cols':3, 'sep': "   "}
-            my_ops=', '.join(['{}={!r}'.format(k, v) for k, v in options.items()])
+            # my_ops=', '.join(['{}={!r}'.format(k, v) for k, v in options.items()])
+            my_ops = ", ".join(f"{k}={v!r}" for k, v in options.items())
             printit([my_ops, "data = 100 random integers between 0-100"], 'boxed', 'centered', title="options used with gtable(data) below")
             gtable(lol, **options, title=" gtable()")
             data_stats(lol, **options)
@@ -10190,7 +10291,7 @@ def gtable(lol, *args, **kwargs):
             top_line_len = parse_codes(top_line, 'nclen')
             # tbl_width = nclen(top_line) + 4  # the 2 is for sep/padding distance
             tbl_width = top_line_len + 4  # the 2 is for sep/padding distance
-            # dbug(tbl_width)
+            # dbug(tbl_width, 'ask')
             cols = math.floor(int(width) / tbl_width)
             # dbug(f"width: {width} cols: {cols} title: {title}")
     if cols > 1:
@@ -10207,7 +10308,7 @@ def gtable(lol, *args, **kwargs):
             if cols > len_orig_lol and len_orig_lol > 1:
                 cols = len_orig_lol
         # dbug(f"{cols=}")
-        size = math.ceil((len(lol) / cols))
+        size = math.ceil(len(lol) / cols)
         # dbug(size)
         # dbug(f"len(lol): {len(lol)} cols: {cols} cols_limit: {cols_limit} size: {size}")
         # lols_l = chunkit(lol_no_hdr, size)
@@ -10551,18 +10652,10 @@ def gtable(lol, *args, **kwargs):
         lines.append(hdr_line)
     # add a sep_line after this header line
     marker_line = ""
-    # last_msg = escaped(last_msg)
     last_msg = parse_codes(last_msg, 'escaped')
-    for ch in last_msg:
-        # we are changing every ch to a hc except vc will get a "@" marker. result eg: -----@---@-------@------
-        if ch == vc:
-            c = "@"  # This is just an arbitrary marker for proper positioning
-        else:
-            c = hc
-        marker_line += c
-    # marker_line = gline(max_width, lc=ls, msg=marker_line, hc=hc, rc=rs, box_color=box_color, color=box_color)  # color=box_color because the msg is part of the box
-    # marker_line = escaped(gline(max_width, msg=marker_line, fc=hc, lc=tl, rc=tr))
+    marker_line = "@".join(hc * parse_codes(seg, 'nclen') for seg in last_msg.split(vc))
     marker_line = parse_codes(gline(max_width, msg=marker_line, fc=hc, lc=tl, rc=tr), 'escaped')
+    # dbug(marker_line, 'ask')
     marker_line = marker_line[1:-1]  # strip off beginning and ending vc
     # """--== sep_line ==--"""
     sep_line = marker_line.replace("@", ms)
@@ -10580,13 +10673,14 @@ def gtable(lol, *args, **kwargs):
     # dbug(COLOR + title)
     # msg_len = nclen(msg)
     msg_len = parse_codes(msg, 'nclen')
+    # dbug(marker_line, 'ask')
     my_marker_line = marker_line.replace("@", ts)
     my_marker_line = tl + my_marker_line + tr
     # dbug(f"{my_marker_line=} {msg_len=}")
     if msg_len > 0:
         # my_marker_line_len = nclen(my_marker_line)
         my_marker_line_len = parse_codes(my_marker_line, 'nclen')
-        # dbug(f"{my_marker_line_len=} {msg=} {msg_len}")
+        # dbug(f"{my_marker_line_len=} {msg=} {msg_len}",'ask')
         # dbug(my_marker_line_len)
         non_title_len = my_marker_line_len - msg_len
         lside_len = rside_len = non_title_len // 2
@@ -10598,7 +10692,7 @@ def gtable(lol, *args, **kwargs):
         top_line = BOX_COLOR + lside + COLOR + msg + RESET + BOX_COLOR + rside + RESET
     else:
         top_line = BOX_COLOR + my_marker_line + RESET
-    # dbug(top_line)
+    # dbug(f"top_line:   {top_line}", 'ask')
     # lines[0] = top_line
     lines.insert(0, top_line)
     # """--== bot_line ==--"""
@@ -11701,6 +11795,17 @@ def conditionals(data, my_conditions, *args, **kwargs):
     if isempty(data):
         dbug(f"data appears empty - called_from: {called_from()} ... returning...")
         return None
+    # --- local funcs --- #
+    def _format_styled_cell(style_spec: str, raw_cell_val: str) -> str:
+        """Apply style codes/wrappers around raw_cell_val or return a literal value."""
+        spec = style_spec.strip()
+        if len(spec) >= 2 and spec[0] == spec[-1] and spec[0] in ("'", '"'):
+            return dequote(spec)
+        codes_l = parse_codes(spec, "list")
+        orig_trgt = parse_codes(raw_cell_val, "escaped")
+        if codes_l:
+            return f"{codes_l[0]}{orig_trgt}{codes_l[-1]}"
+        return f"{spec}{orig_trgt}"
     # """--== Convert ==--"""
     if not data_type(data, 'lol'):
         data_lol = cnvrt(data)
@@ -11872,7 +11977,7 @@ def conditionals(data, my_conditions, *args, **kwargs):
                     dbug(f"Perhaps you forgot the word 'then' or 'equals' in the condition: {condition}... continuing on...")
                     continue
                 cmp = phrases[0]  # <-- note only phrases[0]
-                # dbug(cmp)
+                # dbug(f"{cmp=} {called_from('v')}", 'ask')
                 if ' in ' in cmp:
                     # dbug(f"found ' in ' inc {cmp=} {condition=}")
                     # new_cmp = ""
@@ -11953,7 +12058,9 @@ def conditionals(data, my_conditions, *args, **kwargs):
                             new_val = f"{prefix}{orig_trgt}{suffix}"
                             # new_val = f"{orig_trgt}"
                             # dbug(new_val,'ask')
-                        new_row[trgt_indx] = new_val  # the last indx is the trgt or rslt indx
+                        # new_row[trgt_indx] = new_val  # the last indx is the trgt or rslt indx
+                        # new_row[trgt_indx] = _format_styled_cell(then_part, orig_row[trgt_indx])
+                        new_row[trgt_indx] = _format_styled_cell(trgt, orig_row[trgt_indx])
                         # dbug(f"cmp: {cmp} new_val: {new_val} repr(new_val): {repr(new_val)}")
                         # dbug(new_row)
             if ' else ' in condition:
@@ -11976,7 +12083,9 @@ def conditionals(data, my_conditions, *args, **kwargs):
                     else:
                         new_val = f"{prefix}{orig_trgt}{suffix}"
                     # dbug(new_val)
-                    new_row[trgt_indx] = new_val  # the last indx is the trgt or rslt indx
+                    # new_row[trgt_indx] = new_val  # the last indx is the trgt or rslt indx
+                    # new_row[trgt_indx] = _format_styled_cell(else_part, orig_row[trgt_indx])
+                    new_row[trgt_indx] = _format_styled_cell(my_action, orig_row[trgt_indx])
                     # dbug(f"cmp: {cmp} new_val: {new_val} repr(new_val): {repr(new_val)}")
                     # dbug(new_row)
                 # dbug("stop stop stop", 'ask')
@@ -12080,7 +12189,7 @@ def run_cmd(cmd, *args, **kwargs):
       - as it is today 20221201 you lose color output - use os.system(cmd) instead for simple output or use 'prnt' option
       - there is what seems to be unnecessary code but it is to keep this backwards compatible
     """
-    prnt = arg_val(['prnt', 'verbose', 'show', 'print'], args, kwargs, dflt=False)
+    # prnt = arg_val(['prnt', 'verbose', 'show', 'print'], args, kwargs, dflt=False)
     rc_only_b = arg_val(['rc_only', 'return_rc', 'rtrn_rc'], args, kwargs, dflt=False)
     all_b = arg_val(['both', "rc", "all"], args, kwargs, dflt=False)
     both_b = arg_val(['both'], args, kwargs, dflt=False)
@@ -12407,7 +12516,8 @@ def list_files(dirs, file_pat="*", *args, **kwargs):
                 if not dirs_only:
                     if os.path.isfile(file):
                         files_l.append(file)
-                        msgs.append("{:>2})  {}".format(n, file))
+                        # msgs.append("{:>2})  {}".format(n, file))
+                        msgs.append(f"{n:>2})  {file}")
             if sortby.lower() == 'name':
                 files_l = sorted(files_l)
             if sortby.lower() in ("date", "mtime", "mdate"):
@@ -12751,9 +12861,9 @@ def ginput(prompt, *args, **kwargs):
 # aliase 
 cinput = ginput
 
-# ##############################################
+# #############################################################################
 def pbar(amnt, full_range=100, *args, bar_width=40, show_prcnt=True, **kwargs):
-    # ##########################################
+    # #########################################################################
     """
     purpose: displays a percentge bar
     args: 
@@ -12782,18 +12892,20 @@ def pbar(amnt, full_range=100, *args, bar_width=40, show_prcnt=True, **kwargs):
         - show_low-high: bool # add to suffix "low: {l}" but this requires full range to be a list or tuple - see above
         - brackets=["[", "]"]: list
         - show_prcnt=True: bool  # include the percentage at the end
-        - prnt=False: bool  # False to allow use in dashboards  # you can tell this to not print so you can include in in a box etc
+        - prnt=False: bool   # False to allow use in dashboards  # you can tell this to not print so you can include in in a box etc
+        - shade_clrs: list   # [start_color, middle_color(optional), end_color] eg ["green","yellow","red"]
     returns: percent bar line as a str
     notes:
         - aliased to prcnt_bar(...) (may get deprecated)
     """
     # """--== Debugging ==--"""
-    # dbug(f"{called_from('v')} {amnt=} {full_range=} {args=} {kwargs=}")
+    dbug(f"{called_from('v')} {amnt=} {full_range=} {args=} {kwargs=}")
     # """--== pre_INIT ==--""" #
     if isinstance(amnt, (list, tuple)):
         if len(amnt) == 3:
             args += (full_range,)
     # """--== Config ==--"""
+    prnt = arg_val(["prnt", 'print', 'show'], args, kwargs, dflt=False)
     full_range = kvarg_val(["full_range", "total", "tot"], kwargs, dflt=full_range)
     bar_width = kvarg_val(["bar_width", 'length', 'width', 'len'], kwargs, dflt=bar_width)
     color = kvarg_val(['color'], kwargs, dflt="")
@@ -12817,7 +12929,6 @@ def pbar(amnt, full_range=100, *args, bar_width=40, show_prcnt=True, **kwargs):
     suffix = kvarg_val(["suffix", 'ending', 'end_with'], kwargs, dflt="")
     brackets = kvarg_val(["brackets"], kwargs, dflt=["[", "]"])
     show_prcnt = arg_val(["show_prcnt", 'prnct', 'percent'], args, kwargs, dflt=show_prcnt)
-    prnt = arg_val(["prnt", 'print', 'show'], args, kwargs, dflt=False)
     centered_b = arg_val(["centered", 'center'], args, kwargs, dflt=False)
     boxed_b = arg_val(['boxed', 'box'], args, kwargs, dflt=False)
     title = kvarg_val('title', kwargs, dflt="")
@@ -12887,9 +12998,8 @@ def pbar(amnt, full_range=100, *args, bar_width=40, show_prcnt=True, **kwargs):
         dbug(f"{amnt=} does not appear to be a number {called_from('v')}")
         return
     full_range = round(float(full_range), 2)
-    # dbug(f"{low=} {actual=} {high=} {full_range=} {bar_width=}")
     # dbug(actual)
-    diff = actual - low
+    diff = round(actual - low)
     try:
         # prcnt = float(amnt / full_range)  # <-- rubber hits the road here
         prcnt = diff / full_range  # <-- rubber hits the road here
@@ -12902,13 +13012,13 @@ def pbar(amnt, full_range=100, *args, bar_width=40, show_prcnt=True, **kwargs):
     done_len = int(prcnt * bar_width)
     done_len = math.ceil(prcnt * bar_width)
     undone_len = int(bar_width - done_len)
-    # dbug(f"{done_len=} {undone_len=}")
+    # dbug(f"{done_len=} {undone_len=} {bar_width=}", 'prnt')
     done_fill = DONE_COLOR + done_chr * done_len
     undone_fill = UNDONE_COLOR + (undone_chr * undone_len)
     # dbug(f"{DONE_COLOR=} {done_fill=} {UNDONE_COLOR=}")
     # dbug(undone_fill)
     bar = done_fill + undone_fill   # <--bar
-    # dbug(f"{bar=}")
+    # dbug(f"{bar=}", 'ask')
     # """--== SEP_LINE ==--""" #
     if isinstance(shade_clrs, list) and (len(shade_clrs) == 2 or len(shade_clrs) == 3):
         DONE_COLOR = ""
@@ -13769,158 +13879,540 @@ def addit(contents="", new_contents="", *args, **kwargs):
     # ### EOB def addit(contents="", new_contents="", *args, **kwargs): ### #
 
 
-# #####################################
+# def _relative_to_cwd(target_path):
+#     """Return a clean relative path string for placing inside <cwd>/<arch_dir>/."""
+#     cwd_path = os.path.abspath(os.getcwd())
+#     abs_target = os.path.abspath(target_path)
+#     try:
+#         rel = os.path.relpath(abs_target, cwd_path)
+#     except ValueError:
+#         rel = abs_target.lstrip(os.sep)
+#     # If the target is outside cwd (e.g. starts with '..'), strip '..' segments
+#     # so destinations always stay cleanly under <cwd>/<arch_dir>/.
+#     parts = [p for p in rel.split(os.sep) if p and p not in (".", "..")]
+#     return os.path.join(*parts) if parts else os.path.basename(abs_target)
+# 
+# 
+# def _collect_source_files(target, recurse=True):
+#     """Return a sorted list of source file paths for a file or directory target."""
+#     abs_target = os.path.abspath(target)
+#     if os.path.isfile(abs_target):
+#         return [abs_target]
+#     if not os.path.isdir(abs_target):
+#         return []
+#     collected = []
+#     if recurse:
+#         for root, _, files in os.walk(abs_target):
+#             for fname in sorted(files):
+#                 fpath = os.path.join(root, fname)
+#                 if os.path.isfile(fpath):
+#                     collected.append(fpath)
+#     else:
+#         for entry in sorted(os.listdir(abs_target)):
+#             fpath = os.path.join(abs_target, entry)
+#             if os.path.isfile(fpath):
+#                 collected.append(fpath)
+#     return collected
+# 
+# 
+# def _archive_single_file(
+#     src_file,
+#     arch_root_dir,
+#     cur_dtime,
+#     day_limit=0,
+#     file_limit=None,
+#     seconds_limit=0,
+#     prnt=False,
+#     stats_b=False,
+#     box_clr="yellow! on black!",
+#     centered_b=False,
+#     stat_msg=None,
+# ):
+#     """Archive one file into <arch_root_dir>/<rel_dir>/<name>-<cur_dtime> and prune."""
+#     if stat_msg is None:
+#         stat_msg = []
+#     if not os.path.exists(src_file) or os.path.getsize(src_file) == 0:
+#         if prnt:
+#             dbug(f"File missing or empty: {src_file} ... skipping")
+#         return False, None
+#     # rel_file = _relative_to_cwd(src_file)
+#     rel_file = _relative_to_cwd(src_file)
+#     rel_parent = os.path.dirname(rel_file)
+#     base_name = os.path.basename(src_file)
+#     dest_dir = os.path.join(arch_root_dir, rel_parent) if rel_parent else arch_root_dir
+#     os.makedirs(dest_dir, exist_ok=True)
+#     arch_filename = f"{base_name}-{cur_dtime}"
+#     dest_file = os.path.join(dest_dir, arch_filename)
+#     # Snapshot existing matching archive files before copying
+#     existing_matches = []
+#     for candidate in glob.glob(os.path.join(dest_dir, f"{base_name}-*")):
+#         if os.path.isfile(candidate):
+#             existing_matches.append((candidate, os.path.getmtime(candidate)))
+#     existing_matches.sort(key=lambda x: x[1], reverse=True)
+#     prior_count = len(existing_matches)
+#     shutil.copy2(src_file, dest_file)
+#     if prnt:
+#         stat_msg.append(f"Copied: {src_file} -> {dest_file}")
+#     # Prune old archived versions for this base filename in dest_dir
+#     updated_matches = []
+#     for candidate in glob.glob(os.path.join(dest_dir, f"{base_name}-*")):
+#         if os.path.isfile(candidate):
+#             updated_matches.append((candidate, os.path.getmtime(candidate)))
+#     updated_matches.sort(key=lambda x: x[1], reverse=True)
+#     now = time.time()
+#     day_seconds = 86400
+#     for idx, (cand_path, mtime) in enumerate(updated_matches, start=1):
+#         age_secs = now - mtime
+#         delete_reason = None
+#         if day_limit > 0 and mtime < (now - day_seconds * day_limit):
+#             delete_reason = "exceeded day limit"
+#         elif file_limit is not None and idx > file_limit:
+#             delete_reason = "exceeded file limit"
+#         elif seconds_limit > 0 and age_secs > seconds_limit:
+#             delete_reason = "exceeded seconds limit"
+#         if delete_reason:
+#             os.remove(cand_path)
+#             if prnt:
+#                 stat_msg.append(f"Deleted: {cand_path} ({delete_reason})")
+#     remaining_matches = [
+#         c for c in glob.glob(os.path.join(dest_dir, f"{base_name}-*")) if os.path.isfile(c)
+#     ]
+#     cur_count = len(remaining_matches)
+#     if stats_b:
+#         stat_msg.append(
+#             f"ARCH file: {arch_filename} | prior={prior_count} | current={cur_count} | "
+#             f"{day_limit=} {file_limit=} {seconds_limit=}"
+#         )
+#     return True, dest_file
+
+
+# ######################################
 def arch(filename="", *args, **kwargs):
     # #################################
     """
-    purpose: to archive files for backup into an ARCH (archive) dir
-    requires: filename
-    options:
-        - prnt: bool        # verbose runtime info
-        - boxed: bool=False # will box a status message
-        - days: int         # number of days we keep - any file older than 'days' will be deleted
-        - files: int        # number of files to keep (you can define both days and files if you desire) 
-        - archdir: str      # default='ARCH' - name of the directory to use - it is assumed that this will be off of the filename's dir
-        - stats: bool       # presents a final dbug stat info line
-        - bak: bool         # creates a copy of the file.name in the same directory a file.name.bak
-        - box_clr: str="yellow! on black!"  # just as it says
-    returns bool            # True is successful
-    useage:
-        eg
-        - arch(my_file.name, days=5, files=4, arch_dir='ARCHIVE')
-    notes:
-        WARNING: be careful here: if you provide the wrong option you might DELETE unintended files!!! or corrupt files <-- WARNING WARNING WARNING
-        - if you set files=0 then no archive file will be created
-        WIP 20240814
+    Archive a file or directory tree under <cwd>/<arch_dir>/ with -<YYYYMMDD-HHMM> suffix.
+    Shows planned copies and prompts for confirmation before copying.
     """
-    # import time
-    # import shutil
-    # from gtoolz import file_exists
-    # """--== Debugging ==--"""
-    # dbug(f"{funcname()} {called_from('verbose')}")
-    # dbug(kwargs)
-    # """--== Config ==--"""
-    prnt = arg_val(['prnt', 'print', 'show', 'verbose'], args, kwargs, dflt=False)
-    day_limit = kvarg_val(['days', 'age', 'day_limit'], kwargs, dflt=0)
-    file_limit = arg_val(['files', 'keep', 'limit', 'num', 'number', 'file_limit'], args, kwargs, dflt=None)
-    seconds_limit = kvarg_val(['seconds', 'ttl'], kwargs, dflt=0)
-    arch_dir = kvarg_val(['arch_dir', 'archdir', 'dir'], kwargs, dflt='ARCH')
-    stats_b = arg_val(['stats'], args, kwargs, dflt=False)
-    bak_b = arg_val(['bak', 'back', 'bakup', 'backup'], args, kwargs, dflt=False)
-    boxed_b = arg_val(['box', 'boxed'], args, kwargs, dflt=False)
-    centered_b = arg_val(['center', 'centered'], args, kwargs, dflt=False)
-    # arch_b = kvarg_val(['arch'], args, kwargs, dflt=False)  # this is a WIP
-    box_clr = arg_val(['box_clr', 'cox_color'], args, kwargs, dflt="yellow! on black!")
-    # """--== Init ==--""" #
-    file_table = None
-    orig_dir = os.getcwd()
+    # -----== Config ==----- #
+    prnt = arg_val(["prnt", "print", "show", "verbose"], args, kwargs, dflt=False)
+    day_limit = kvarg_val(["days", "age", "day_limit"], kwargs, dflt=0)
+    file_limit = arg_val(["files", "keep", "limit", "num", "number", "file_limit"], args, kwargs, dflt=None)
+    seconds_limit = kvarg_val(["seconds", "ttl"], kwargs, dflt=0)
+    arch_dir_name = kvarg_val(["arch_dir", "archdir", "dir"], kwargs, dflt="ARCH")
+    recurse = arg_val(["recurse", "recursive"], args, kwargs, dflt=True)
+    stats_b = arg_val(["stats"], args, kwargs, dflt=False)
+    boxed_b = arg_val(["box", "boxed"], args, kwargs, dflt=False)
+    centered_b = arg_val(["center", "centered"], args, kwargs, dflt=False)
+    box_clr = arg_val(["box_clr", "cox_color"], args, kwargs, dflt="yellow! on black!")
+    ask_b = arg_val(["ask"], args, kwargs, dflt=False)
+    # -----== local funcs ==----- 
+    def _relative_to_cwd(target_path, base_dir=None):
+        """Return a clean relative path string for placing inside arch_root_dir."""
+        base_path = os.path.abspath(base_dir or os.getcwd())
+        abs_target = os.path.abspath(target_path)
+        if os.path.isfile(abs_target) and os.path.dirname(abs_target) == base_path:
+            return os.path.basename(abs_target)
+        try:
+            rel = os.path.relpath(abs_target, base_path)
+        except ValueError:
+            rel = abs_target.lstrip(os.sep)
+        parts = [p for p in rel.split(os.sep) if p and p not in (".", "..")]
+        return os.path.join(*parts) if parts else os.path.basename(abs_target)
+    # def _relative_to_cwd(target_path):
+    #     """Return a clean relative path string for placing inside <cwd>/<arch_dir>/."""
+    #     cwd_path = os.path.abspath(os.getcwd())
+    #     abs_target = os.path.abspath(target_path)
+    #     try:
+    #         rel = os.path.relpath(abs_target, cwd_path)
+    #     except ValueError:
+    #         rel = abs_target.lstrip(os.sep)
+    #     # If the target is outside cwd (e.g. starts with '..'), strip '..' segments
+    #     # so destinations always stay cleanly under <cwd>/<arch_dir>/.
+    #     parts = [p for p in rel.split(os.sep) if p and p not in (".", "..")]
+    #     return os.path.join(*parts) if parts else os.path.basename(abs_target)
+    #     # -----== SEP_LINE ==----- #
+    def _collect_source_files(target, recurse=True):
+        """Return a sorted list of source file paths for a file or directory target."""
+        abs_target = os.path.abspath(target)
+        if os.path.isfile(abs_target):
+            return [abs_target]
+        if not os.path.isdir(abs_target):
+            return []
+        collected = []
+        if recurse:
+            for root, _, files in os.walk(abs_target):
+                for fname in sorted(files):
+                    fpath = os.path.join(root, fname)
+                    if os.path.isfile(fpath):
+                        collected.append(fpath)
+        else:
+            for entry in sorted(os.listdir(abs_target)):
+                fpath = os.path.join(abs_target, entry)
+                if os.path.isfile(fpath):
+                    collected.append(fpath)
+        return collected
+        # -----== SEP_LINE ==----- #
+    def _archive_single_file(
+        src_file,
+        arch_root_dir,
+        cur_dtime,
+        day_limit=0,
+        file_limit=None,
+        seconds_limit=0,
+        prnt=False,
+        stats_b=False,
+        box_clr="yellow! on black!",
+        centered_b=False,
+        stat_msg=None,
+        base_dir=None,
+    ):
+        """Archive one file into <arch_root_dir>/<rel_dir>/<name>-<cur_dtime> and prune."""
+        if stat_msg is None:
+            stat_msg = []
+        if not os.path.exists(src_file) or os.path.getsize(src_file) == 0:
+            if prnt:
+                dbug(f"File missing or empty: {src_file} ... skipping")
+            return False, None
+        # rel_file = _relative_to_cwd(src_file)
+        rel_file = _relative_to_cwd(src_file, base_dir=base_dir)
+        rel_parent = os.path.dirname(rel_file)
+        base_name = os.path.basename(src_file)
+        dest_dir = os.path.join(arch_root_dir, rel_parent) if rel_parent else arch_root_dir
+        os.makedirs(dest_dir, exist_ok=True)
+        arch_filename = f"{base_name}-{cur_dtime}"
+        dest_file = os.path.join(dest_dir, arch_filename)
+        # Snapshot existing matching archive files before copying
+        existing_matches = []
+        for candidate in glob.glob(os.path.join(dest_dir, f"{base_name}-*")):
+            if os.path.isfile(candidate):
+                existing_matches.append((candidate, os.path.getmtime(candidate)))
+        existing_matches.sort(key=lambda x: x[1], reverse=True)
+        prior_count = len(existing_matches)
+        shutil.copy2(src_file, dest_file)
+        if prnt:
+            stat_msg.append(f"Copied: {src_file} -> {dest_file}")
+        # Prune old archived versions for this base filename in dest_dir
+        updated_matches = []
+        for candidate in glob.glob(os.path.join(dest_dir, f"{base_name}-*")):
+            if os.path.isfile(candidate):
+                updated_matches.append((candidate, os.path.getmtime(candidate)))
+        updated_matches.sort(key=lambda x: x[1], reverse=True)
+        now = time.time()
+        day_seconds = 86400
+        for idx, (cand_path, mtime) in enumerate(updated_matches, start=1):
+            age_secs = now - mtime
+            delete_reason = None
+            if day_limit > 0 and mtime < (now - day_seconds * day_limit):
+                delete_reason = "exceeded day limit"
+            elif file_limit is not None and idx > file_limit:
+                delete_reason = "exceeded file limit"
+            elif seconds_limit > 0 and age_secs > seconds_limit:
+                delete_reason = "exceeded seconds limit"
+            if delete_reason:
+                os.remove(cand_path)
+                if prnt:
+                    stat_msg.append(f"Deleted: {cand_path} ({delete_reason})")
+        remaining_matches = [
+            c for c in glob.glob(os.path.join(dest_dir, f"{base_name}-*")) if os.path.isfile(c)
+        ]
+        cur_count = len(remaining_matches)
+        if stats_b:
+            stat_msg.append(
+                f"ARCH file: {arch_filename} | prior={prior_count} | current={cur_count} | "
+                f"{day_limit=} {file_limit=} {seconds_limit=}"
+            )
+        return True, dest_file
+    # -----== Init & Validate ==----- #
     if file_limit == 0:
         file_limit = None
-    rtrn = None
-    # """--== Validation ==--"""
-    if not file_exists(filename) or os.stat(filename).st_size == 0:
+    if not filename or not os.path.exists(filename):
         if prnt:
-            dbug(f"Filename: {filename} either does not exist or is empty... returning...")
-        return rtrn
-    # """--== Init ==--"""
+            dbug(f"Target does not exist: {filename!r} ... returning")
+        return None
+    # if not filename or not file_exists(filename):
+    #     if prnt:
+    #         dbug(f"Target does not exist: {filename!r} ... returning")
+    #     return None
+    source_files = _collect_source_files(filename, recurse=recurse)
+    non_empty_files = [f for f in source_files if os.path.getsize(f) > 0]
+    if not non_empty_files:
+        if prnt:
+            dbug(f"No non-empty files found under {filename!r} ... returning")
+        return None
+    # cwd_path = os.path.abspath(os.getcwd())
+    target_dir = os.path.dirname(os.path.abspath(filename))
+    arch_root_dir = os.path.join(target_dir, arch_dir_name)
+    # arch_root_dir = os.path.join(cwd_path, arch_dir_name) # <--- CWD + "/ARCH" ie arch_dir_name (see above)
+    #     arch_root_dir = os.path.abspath(os.path.dirname(filename))  # <--- I *think* I want this as the arch base dir
+    cur_dtime = datetime.now().strftime("%Y%m%d-%H%M")
+    # -----== Process ==----- #
+    # Build preview list of source -> destination before touching disk
+    planned_pairs = []
+    for src in non_empty_files:
+        rel_file = _relative_to_cwd(src, base_dir=target_dir)
+        rel_parent = os.path.dirname(rel_file)
+        dest_dir = os.path.join(arch_root_dir, rel_parent) if rel_parent else arch_root_dir
+        dest_file = os.path.join(dest_dir, f"{os.path.basename(src)}-{cur_dtime}")
+        planned_pairs.append((src, dest_file))
+    # for src in non_empty_files:
+    #     rel_file = _relative_to_cwd(src)
+    #     rel_parent = os.path.dirname(rel_file)
+    #     dest_dir = os.path.join(arch_root_dir, rel_parent) if rel_parent else arch_root_dir
+    #     dest_file = os.path.join(dest_dir, f"{os.path.basename(src)}-{cur_dtime}")
+    #     planned_pairs.append((src, dest_file))
+    if prnt:
+        title = f"Planned archive operations under {arch_root_dir}"
+        files_l = []
+        for src, dst in planned_pairs:
+            files_l.append(f"  {src}  -->  {dst}")
+            # print(f"  {src}  -->  {dst}")
+        printit(files_l, 'boxed', centered=centered_b, footer=dbug('here'), title=title, box_clr="blue!")
+    if ask_b:
+        if not askYN(f"\nProceed with archiving {len(planned_pairs)} file(s)?", "y"):
+            dbug("User declined archive operation ... returning")
+            return False
+    os.makedirs(arch_root_dir, exist_ok=True)  # <-- make ARCH dir
+    # -----== SEP_LINE ==----- #
     stat_msg = []
-    rtrn = False
-    abs_filename = os.path.abspath(filename)
-    # dbug(f"{abs_filename=} {called_from('v')} {prnt=}")
-    filename_dir = os.path.abspath(os.path.dirname(filename))
-    # dbug(filename_dir)
-    # root_filename = rootname(filename)
-    # dbug(root_filename)
-    # """--== Process ==--"""
-    # cur_dtime = datetime.now().strftime("%Y%m%d-%H%M%S")                         
-    cur_dtime = datetime.now().strftime("%Y%m%d-%H%M")                         
-    os.chdir(filename_dir)  # just to be safe
-    # basename = os.path.basename(filename)
-    # dbug(basename, 'ask')
-    # dbug(os.getcwd())
-    # """--== bak file ==--"""
-    if bak_b:
-        bak_filename = filename + ".bak"
-        shutil.copyfile(filename, bak_filename) 
-    # """--== arch file ==--"""
-    full_arch_dir = f"{filename_dir}/{arch_dir}/"
-    # dbug(full_arch_dir)
-    if not file_exists(full_arch_dir, type='dir'):
-        if askYN(f"Archive dir: {full_arch_dir} does not exist... do you want to create it?", "y"):
-            os.mkdir(full_arch_dir)
-        else:
-            dbug("User does not want to create the archive dir... returning...")
-            return rtrn
-    arch_filename = os.path.basename(filename) + f"-{cur_dtime}"
-    full_arch_filename = f"{full_arch_dir}/{arch_filename}"
-    if prnt:
-        stat_msg.append(f"Copying filename: {abs_filename} to arch_name: {full_arch_filename}")
-    shutil.copyfile(abs_filename, full_arch_filename) 
-    # """--== now remove any over the age limit in arch_dir ==--"""
-    os.chdir(full_arch_dir)  # just to be safe
-    # dbug(list_of_files)
-    # """--== SEP_LINE ==--"""
-    os.chdir(filename_dir)  # just to be safe
-    file_l = []
-    directory = os.getcwd()
-    # dbug(directory)
-    # for filename in os.listdir(directory):
-    base_filename = os.path.basename(filename)
-    # dbug(base_filename)
-    for filename in glob.glob(f"{full_arch_dir}/{base_filename}*"):
-        filepath = os.path.join(directory, filename)
-        if os.path.isfile(filepath):
-            file_l.append((filepath, os.path.getmtime(filepath)))
-    # Sort files by modification time (oldest first)
-    file_l.sort(key=lambda x: x[1])
-    rev_file_l = file_l[::-1]
-    # for stats
-    rev_files_len = len(rev_file_l)
-    if stats_b:
-        my_l = [elem[0] for elem in rev_file_l]
-        file_table = gcolumnize(my_l, 2, 'boxed', 'sep', 'noprnt', title=f"Matching files to {base_filename}* {len(my_l)=}", footer=dbug('here'), box_clr=box_clr, centered=centered_b)
-    # """--== SEP_LINE ==--"""
-    file_cnt = 0
-    current_time = time.time()
-    day_seconds = 86400
-    # day_seconds = 5  # for testing only!!!
-    # list_of_files = os.listdir()
-    for file in rev_file_l:
-        file_cnt += 1
-        # dbug(file)
-        file_location = os.path.join(os.getcwd(), file[0])
-        file_time = os.stat(file_location).st_mtime
-        seconds_diff = current_time - file_time
-        if day_limit > 0 and  (file_time < current_time - day_seconds*day_limit):
-            os.remove(file_location)
-            if prnt:
-               stat_msg.append(f" Deleting : {file} exceded day limit")
-        if file_limit is not None and file_cnt > file_limit:
-            os.remove(file_location)
-            if prnt:
-               stat_msg.append(f" Deleting : {file} exceded file limit")
-        if seconds_limit > 0 and seconds_diff > seconds_limit:
-            os.remove(file_location)
-            stat_msg.append(f" Deleting : {file} exceded seconds limit")
-    # """--== stats ==--"""
-    os.chdir(full_arch_dir)  # just to be safe
-    list_of_files = glob.glob(f"{base_filename}*")
-    cur_file_len = len(list_of_files)
-    if cur_file_len > rev_files_len:
-        # looks like thigs were successful
-        rtrn = True
-    if stats_b:  #  or prnt:
-        stat_msg.append(f"ARCH file created: {arch_filename} Number of original archived files: {rev_files_len} Current number of saved files: {cur_file_len}")
-        stat_msg.append(f"{day_limit=} {file_limit=} {seconds_limit=}")
-    # """--== returning ==--"""
-    os.chdir(orig_dir)
-    # dbug("Returning None")
-    if prnt:
-        printit(stat_msg, boxed=boxed_b, centered=centered_b, box_clr=box_clr, footer=dbug('here'), txt_centered=99)
-        if file_table:
-            printit(file_table, boxed=True, centered=centered_b, box_clr=box_clr, footer=dbug('here'))
-    return rtrn
-    # ### EOB def arch(filename="", *args, **kwargs): # ###
+    archived_targets = []
+    any_success = False
+    for src, _ in planned_pairs:  # <-- loop through each file
+        ok, dest_file = _archive_single_file(
+            src_file=src,
+            arch_root_dir=arch_root_dir,
+            cur_dtime=cur_dtime,
+            day_limit=day_limit,
+            file_limit=file_limit,
+            seconds_limit=seconds_limit,
+            prnt=prnt,
+            stats_b=stats_b,
+            box_clr=box_clr,
+            centered_b=centered_b,
+            stat_msg=stat_msg,
+            base_dir=target_dir,
+        )
+        if ok and dest_file:
+            any_success = True
+            archived_targets.append(dest_file)
+            # -----== SEP_LINE ==----- #
+    if prnt and stat_msg:
+        printit(
+            stat_msg,
+            boxed=True,
+            centered=centered_b,
+            box_clr=box_clr,
+            footer=dbug("here"),
+            txt_centered=99,
+        )
+    # dbug(stats_b, 'prnt')
+    if stats_b and archived_targets:
+        all_arch_files = []
+        seen = set()
+        for dest_file in archived_targets:
+            dest_dir = os.path.dirname(dest_file)
+            matches = []
+            for cand in glob.glob(os.path.join(dest_dir, "*")):
+                if os.path.isfile(cand) and cand not in seen:
+                    seen.add(cand)
+                    matches.append((cand, os.path.getmtime(cand)))
+            matches.sort(key=lambda x: x[1], reverse=True)
+            all_arch_files.extend(cand for cand, _ in matches)
+        if all_arch_files:
+            file_table = gcolumnize(
+                all_arch_files,
+                2,
+                "boxed",
+                "sep",
+                "Xprnt",
+                title=f"Archive files in {os.path.basename(os.path.dirname(archived_targets[0]))}/ ({len(all_arch_files)} total)",
+                footer=dbug("here"),
+                box_clr=box_clr,
+                centered=centered_b,
+            )
+            if prnt and file_table:
+                printit(
+                    file_table,
+                    boxed=True,
+                    centered=centered_b,
+                    box_clr=box_clr,
+                    footer=dbug("here"),
+                )
+    # if stats_b and archived_targets:
+    #     file_table = gcolumnize(
+    #         archived_targets,
+    #         2,
+    #         "boxed",
+    #         "sep",
+    #         "noprnt",
+    #         title=f"Archived {len(archived_targets)} files",
+    #         footer=dbug("here"),
+    #         box_clr=box_clr,
+    #         centered=centered_b,
+    #     )
+    #     if prnt and file_table:
+    #         printit(
+    #             file_table,
+    #             boxed=True,
+    #             centered=centered_b,
+    #             box_clr=box_clr,
+    #             footer=dbug("here"),
+    #         )
+    return any_success
+    # ### EOB def arch(filename="", *args, **kwargs): ### #
+
+
+# # #####################################
+# def arch(filename="", *args, **kwargs):
+#     # #################################
+#     """
+#     purpose: to archive files for backup into an ARCH (archive) dir
+#     requires: filename
+#     options:
+#         - prnt: bool        # verbose runtime info
+#         - boxed: bool=False # will box a status message
+#         - days: int         # number of days we keep - any file older than 'days' will be deleted
+#         - files: int        # number of files to keep (you can define both days and files if you desire) 
+#         - archdir: str      # default='ARCH' - name of the directory to use - it is assumed that this will be off of the filename's dir
+#         - stats: bool       # presents a final dbug stat info line
+#         - bak: bool         # creates a copy of the file.name in the same directory a file.name.bak
+#         - box_clr: str="yellow! on black!"  # just as it says
+#     returns bool            # True is successful
+#     useage:
+#         eg
+#         - arch(my_file.name, days=5, files=4, arch_dir='ARCHIVE')
+#     notes:
+#         WARNING: be careful here: if you provide the wrong option you might DELETE unintended files!!! or corrupt files <-- WARNING WARNING WARNING
+#         - if you set files=0 then no archive file will be created
+#         WIP 20240814
+#     """
+#     # import time
+#     # import shutil
+#     # from gtoolz import file_exists
+#     # """--== Debugging ==--"""
+#     # dbug(f"{funcname()} {called_from('verbose')}")
+#     # dbug(kwargs)
+#     # """--== Config ==--"""
+#     prnt = arg_val(['prnt', 'print', 'show', 'verbose'], args, kwargs, dflt=False)
+#     day_limit = kvarg_val(['days', 'age', 'day_limit'], kwargs, dflt=0)
+#     file_limit = arg_val(['files', 'keep', 'limit', 'num', 'number', 'file_limit'], args, kwargs, dflt=None)
+#     seconds_limit = kvarg_val(['seconds', 'ttl'], kwargs, dflt=0)
+#     arch_dir = kvarg_val(['arch_dir', 'archdir', 'dir'], kwargs, dflt='ARCH')
+#     stats_b = arg_val(['stats'], args, kwargs, dflt=False)
+#     bak_b = arg_val(['bak', 'back', 'bakup', 'backup'], args, kwargs, dflt=False)
+#     boxed_b = arg_val(['box', 'boxed'], args, kwargs, dflt=False)
+#     centered_b = arg_val(['center', 'centered'], args, kwargs, dflt=False)
+#     # arch_b = kvarg_val(['arch'], args, kwargs, dflt=False)  # this is a WIP
+#     box_clr = arg_val(['box_clr', 'cox_color'], args, kwargs, dflt="yellow! on black!")
+#     # """--== Init ==--""" #
+#     file_table = None
+#     orig_dir = os.getcwd()
+#     if file_limit == 0:
+#         file_limit = None
+#     rtrn = None
+#     # """--== Validation ==--"""
+#     if not file_exists(filename) or os.stat(filename).st_size == 0:
+#         if prnt:
+#             dbug(f"Filename: {filename} either does not exist or is empty... returning...")
+#         return rtrn
+#     # """--== Init ==--"""
+#     stat_msg = []
+#     rtrn = False
+#     abs_filename = os.path.abspath(filename)
+#     # dbug(f"{abs_filename=} {called_from('v')} {prnt=}")
+#     filename_dir = os.path.abspath(os.path.dirname(filename))
+#     # dbug(filename_dir)
+#     # root_filename = rootname(filename)
+#     # dbug(root_filename)
+#     # """--== Process ==--"""
+#     # cur_dtime = datetime.now().strftime("%Y%m%d-%H%M%S")                         
+#     cur_dtime = datetime.now().strftime("%Y%m%d-%H%M")                         
+#     os.chdir(filename_dir)  # just to be safe
+#     # basename = os.path.basename(filename)
+#     # dbug(basename, 'ask')
+#     # dbug(os.getcwd())
+#     # """--== bak file ==--"""
+#     if bak_b:
+#         bak_filename = filename + ".bak"
+#         shutil.copyfile(filename, bak_filename) 
+#     # """--== arch file ==--"""
+#     full_arch_dir = f"{filename_dir}/{arch_dir}/"
+#     # dbug(full_arch_dir)
+#     if not file_exists(full_arch_dir, type='dir'):
+#         if askYN(f"Archive dir: {full_arch_dir} does not exist... do you want to create it?", "y"):
+#             os.mkdir(full_arch_dir)
+#         else:
+#             dbug("User does not want to create the archive dir... returning...")
+#             return rtrn
+#     arch_filename = os.path.basename(filename) + f"-{cur_dtime}"
+#     full_arch_filename = f"{full_arch_dir}/{arch_filename}"
+#     if prnt:
+#         stat_msg.append(f"Copying filename: {abs_filename} to arch_name: {full_arch_filename}")
+#     shutil.copyfile(abs_filename, full_arch_filename) 
+#     # """--== now remove any over the age limit in arch_dir ==--"""
+#     os.chdir(full_arch_dir)  # just to be safe
+#     # dbug(list_of_files)
+#     # """--== SEP_LINE ==--"""
+#     os.chdir(filename_dir)  # just to be safe
+#     file_l = []
+#     directory = os.getcwd()
+#     # dbug(directory)
+#     # for filename in os.listdir(directory):
+#     base_filename = os.path.basename(filename)
+#     # dbug(base_filename)
+#     for filename in glob.glob(f"{full_arch_dir}/{base_filename}*"):
+#         filepath = os.path.join(directory, filename)
+#         if os.path.isfile(filepath):
+#             file_l.append((filepath, os.path.getmtime(filepath)))
+#     # Sort files by modification time (oldest first)
+#     file_l.sort(key=lambda x: x[1])
+#     rev_file_l = file_l[::-1]
+#     # for stats
+#     rev_files_len = len(rev_file_l)
+#     if stats_b:
+#         my_l = [elem[0] for elem in rev_file_l]
+#         file_table = gcolumnize(my_l, 2, 'boxed', 'sep', 'noprnt', title=f"Matching files to {base_filename}* {len(my_l)=}", footer=dbug('here'), box_clr=box_clr, centered=centered_b)
+#     # """--== SEP_LINE ==--"""
+#     file_cnt = 0
+#     current_time = time.time()
+#     day_seconds = 86400
+#     # day_seconds = 5  # for testing only!!!
+#     # list_of_files = os.listdir()
+#     for file in rev_file_l:
+#         file_cnt += 1
+#         # dbug(file)
+#         file_location = os.path.join(os.getcwd(), file[0])
+#         file_time = os.stat(file_location).st_mtime
+#         seconds_diff = current_time - file_time
+#         if day_limit > 0 and  (file_time < current_time - day_seconds*day_limit):
+#             os.remove(file_location)
+#             if prnt:
+#                stat_msg.append(f" Deleting : {file} exceded day limit")
+#         if file_limit is not None and file_cnt > file_limit:
+#             os.remove(file_location)
+#             if prnt:
+#                stat_msg.append(f" Deleting : {file} exceded file limit")
+#         if seconds_limit > 0 and seconds_diff > seconds_limit:
+#             os.remove(file_location)
+#             stat_msg.append(f" Deleting : {file} exceded seconds limit")
+#     # """--== stats ==--"""
+#     os.chdir(full_arch_dir)  # just to be safe
+#     list_of_files = glob.glob(f"{base_filename}*")
+#     cur_file_len = len(list_of_files)
+#     if cur_file_len > rev_files_len:
+#         # looks like thigs were successful
+#         rtrn = True
+#     if stats_b:  #  or prnt:
+#         stat_msg.append(f"ARCH file created: {arch_filename} Number of original archived files: {rev_files_len} Current number of saved files: {cur_file_len}")
+#         stat_msg.append(f"{day_limit=} {file_limit=} {seconds_limit=}")
+#     # """--== returning ==--"""
+#     os.chdir(orig_dir)
+#     # dbug("Returning None")
+#     if prnt:
+#         printit(stat_msg, boxed=boxed_b, centered=centered_b, box_clr=box_clr, footer=dbug('here'), txt_centered=99)
+#         if file_table:
+#             printit(file_table, boxed=True, centered=centered_b, box_clr=box_clr, footer=dbug('here'))
+#     return rtrn
+#     # ### EOB def arch(filename="", *args, **kwargs): # ###
 
 
 # ###############
@@ -14286,7 +14778,7 @@ def get_html(url, *args, **kwargs):
         - replaces get_html_tables and get_html_text
     """
     # """--== imports ==--""" #
-    import requests
+    import requests # noqa
     from bs4 import BeautifulSoup
     import feedparser
     import brotli
@@ -14354,7 +14846,7 @@ def get_html(url, *args, **kwargs):
         # dbug(response.headers.get('Content-Encoding'))  # if this is 'br' then you need to get pip install brotli (do this) or brotlicffi (full integration-don't do brotlicffi!)
         if response.headers.get('Content-Encoding') == "br":
             try:
-                import brotli
+                import brotli # noqa
             except Exception as Error:
                 dbug(f"{Error=} this site is encoded with brotli - you need to get pip install brotli (do this) or brotlicffi (full integration-don't do brotlicffi!")
                 return
@@ -14559,27 +15051,6 @@ def get_html_tables(url="", *args, **kwargs):
     """
     dbug(f"This function has been deprecated - use gt_html(url, rtrn_type='tables') {called_from('v')} ... returning...", 'boxed')
     return
-    # """--== imports ==--"""
-    # import requests
-    # if "bs4" not in sys.modules:
-    #     dbug("bs4 (BeautifulSoup is needed for this capability... returning...")
-    #     return
-    # try:
-    #     from bs4 import BeautifulSoup
-    # except Exception as Error:
-    #     dbug(Error)
-    #     # dbug('ask')
-    #     return
-    # """--== Config ==--""" #
-    prnt = arg_val(["prnt", "print", "show", "verbose"], args, kwargs, dflt=False)
-    rtrn_type = arg_val(["rtrn", "rtrn_type"], args, kwargs, dflt='tables')
-    # """--== Debugging ==--"""
-    dbug(f"{url=} {called_from('v')} {prnt=} should be calling get_html(url, 'tables') instead")
-    # dbug(url)
-    # """--== experimental ==--""" #
-    # dbug(f"{args=} {kwargs=} {rtrn_type=}")
-    # tables = get_html(url, *args, rtrn_type=rtrn_type, **kwargs)
-    # return tables
     # ### EOB def get_html_tables(url="", *args, **kwargs): ### #
     
 
@@ -14802,7 +15273,7 @@ def add_or_replace(filename, action="end", pattern="", new_line="", *args, backu
         if file_exists(filename):
             # dbug(type(filename))
             # dbug(filename)
-            with open(filename, "r") as f:
+            with open(filename) as f:
                 content_lines = f.readlines()
             content_lines = [line.rstrip("\n") for line in content_lines]
             # dbug(content_lines[:3])
@@ -16177,7 +16648,7 @@ def tedit(input_txt="", *args, **kwargs):
     run_cmd(cmd, 'fork')
     # edit_file(tmp_file)
     # dbug(f"now read tmp_file: {tmp_file}")
-    with open(tmp_file, 'r') as f:
+    with open(tmp_file) as f:
         new_lines = f.readlines()
     # """--== return new text ==--"""
     # dbug(new_lines)
@@ -16336,7 +16807,7 @@ def bld_plug_map(trgt_data, src_data, *args, **kwargs):
     notes:
         - use trgt_data.update(remap_keys(src_data, plug_map)) now trgt_data is fully updated
     """
-    from gtoolz import cls, cinput
+    from gtoolz import cls, cinput # noqa
     # """--== Config ==--"""
     plug_map_d = arg_val(['plug_map', 'plug_map_d'], args, kwargs, dflt={})
     dbug(plug_map_d)
@@ -16424,13 +16895,15 @@ def gplot(data, *args, **kwargs):
             #
     """
     """--== debug ==--"""
+    global __DEBUG__
+    __DEBUG__ = True
     # dbug(f"{called_from()} {data[:30]=}" )
     # === local imports === #
     # import matplotlib
     # matplotlib.use('Agg')  # for headless servers
     # matplotlib.use('TKAgg')  # Or 'GTK3Agg' if you have PyQt installed use: export MPLBACKEND=GTK4Agg
     # matplotlib.use('GTK4Agg')  # Or 'GTK3Agg' if you have PyQt installed use: export MPLBACKEND=GTK4Agg
-    import matplotlib.pyplot as plt
+    import matplotlib.pyplot as plt # noqa
     # plt.use('GTK3Agg')  # untested
     # Check if it worked
     # assert(plt.get_backend() == 'GTK3Agg')
@@ -16454,20 +16927,35 @@ def gplot(data, *args, **kwargs):
     ask_b = arg_val(['ask', 'ask_b'], args, kwargs, dflt=None)  # TODO WIP
     # dbug(f"{ask_b=} {args=} {kwargs=} {called_from('v')}", 'ask')
     pb_lines = arg_val(['pb', 'pblines', 'pullback', 'pullbacks', 'corrections'], args, kwargs, dflt=False)
+    min_periods_zero = arg_val( ['min_period', 'min_periods', 'min_periods_0', 'min_periods_zero', 'expanding'], args, kwargs, dflt=False,)
     # === local function(s) === #
     if not show:
         import matplotlib
         matplotlib.use('Agg')  # for headless servers
-    def calculate_moving_average(col_data, window_size):
+    def calculate_moving_average(col_data, window_size, min_periods_zero=False):
         moving_averages = []
         for i in range(len(col_data)):
             if i < window_size - 1:
-                moving_averages.append(None)
+                if min_periods_zero:
+                    window = col_data[: i + 1]
+                    vals = [float(v) for v in window if v is not None]
+                    moving_averages.append(sum(vals) / len(vals) if vals else None)
+                else:
+                    moving_averages.append(None)
             else:
                 window = col_data[i - window_size + 1 : i + 1]
-                column_values = [float(val) for val in window]
-                average = sum(column_values) / window_size
-                moving_averages.append(average)
+                vals = [float(v) for v in window if v is not None]
+                moving_averages.append(sum(vals) / window_size if len(vals) == window_size else None)
+        # return moving_averages
+        # moving_averages = []
+        # for i in range(len(col_data)):
+            # if i < window_size - 1:
+                # moving_averages.append(None)
+            # else:
+                # window = col_data[i - window_size + 1 : i + 1]
+                # column_values = [float(val) for val in window]
+                # average = sum(column_values) / window_size
+                # moving_averages.append(average)
         return moving_averages
     # # #################################################
     # def calculate_moving_average(col_data, window_size):
@@ -16582,10 +17070,13 @@ def gplot(data, *args, **kwargs):
             mins_l.append(min(col_d[col]))
             # === Moving Averages === #
             if mavg:
-                col_d[f'{col}_ma50'] = calculate_moving_average(col_d[col], 50)
-                col_d[f'{col}_ma200'] = calculate_moving_average(col_d[col], 200)
+                col_d[f'{col}_ma50'] = calculate_moving_average( col_d[col], 50, min_periods_zero=min_periods_zero)
+                col_d[f'{col}_ma200'] = calculate_moving_average( col_d[col], 200, min_periods_zero=min_periods_zero)
+                # col_d[f'{col}_ma50'] = calculate_moving_average(col_d[col], 50)
+                # col_d[f'{col}_ma200'] = calculate_moving_average(col_d[col], 200)
         if col == subplot_name:
-            subplot_l = [float(row[n].replace(",","")) for row in rows]
+            # subplot_l = [float(row[n].replace(",","")) for row in rows]
+            subplot_l = [float(str(row[n]).replace(",","")) for row in rows if row[n] is not None and isnumber(row[n])]
     top_plt_max = max(maxs_l)
     top_plt_min = min(mins_l)
     # === Establish figure and axes objects === #
@@ -16601,8 +17092,6 @@ def gplot(data, *args, **kwargs):
     # ax = plt.subplots(2, 1, figsize=(15, 8))  # rows, cols for subplots; width, height for both figure and axes objects
     plt.ticklabel_format(style='plain')  # gets rid of the le6 and fixes Y scale numbers but only affects top chart
     # --- dbug --- #
-    # global DEBUG
-    # DEBUG = True
     # dbug(f"{mavg=}")
     # dbug(f"{pb_lines=}")
     # dbug(f"Dates len: {len(dates)}, MA50 len: {len(col_d.get('close_ma50', []))}")
@@ -16611,6 +17100,7 @@ def gplot(data, *args, **kwargs):
     # == plot lines == #
     for col in list(col_d.keys()):
         top_plt.plot(dates, col_d[col], label=col)
+    # dbug("This is just before pb_lines")
     # === Pull-back lines === #
     if pb_lines:
         x_val = dates[0]
@@ -16619,24 +17109,21 @@ def gplot(data, *args, **kwargs):
         except Exception as Error:
             correction = 0
             dbug(Error)
-
         top_plt.axhline(y=correction, color='magenta', linestyle="--", linewidth=2)
         top_plt.text(x_val, correction, " Correction [10%]", va='center', ha='left', backgroundcolor='w', fontsize=9, fontweight='bold')
-
         # bear mrkt (20%)
         bear = 0.8 * top_plt_max
         top_plt.axhline(y=bear, color='darkorange', linestyle="-.", linewidth=2)
         top_plt.text(x_val, bear, " Bear [20%]", va='center', ha='left', backgroundcolor='w', fontsize=9, fontweight='bold')
-
         # superbear mrkt (30%)
         superbear = 0.7 * top_plt_max
         top_plt.axhline(y=superbear, color='crimson', linestyle="-.", linewidth=2)
         top_plt.text(x_val, superbear, " SuperBear [30%]", va='center', ha='left', backgroundcolor='w', fontsize=9, fontweight='bold')
-
         # ultrabear mrkt (40%)
         uberbear = 0.6 * top_plt_max
         top_plt.axhline(y=uberbear, color='purple', linestyle=":", linewidth=2)
         top_plt.text(x_val, uberbear, " UberBear [40%]", va='center', ha='left', backgroundcolor='w', fontsize=9, fontweight='bold')
+    # dbug("This is just labels & title pb_lines")
     # """--== labels & title ==--"""
     # plt.xlabel("Time")
     plt.xlabel(colnames[0])
@@ -16648,34 +17135,75 @@ def gplot(data, *args, **kwargs):
         plt.gca().xaxis.set_major_formatter(mdates.DateFormatter('%Y-%m-%d'))  # Format x-axis dates
         plt.gcf().autofmt_xdate()  # Rotate date labels for better readability
     # else:
+    # dbug(f"This is just before {hlines=}")
     # === hlines === #
     # hlines = {"tst": 1000000}
+    # === Horizontal Lines (hlines) === #
     if hlines:
-        # dbug(hlines)
         diff = top_plt_max - top_plt_min
-        v_offset = (diff/100)
+        v_offset = diff / 100 if diff else 0.1
+        non_ma_cols = [c for c in col_d.keys() if "_ma" not in c]
+        ref_col = non_ma_cols[0] if non_ma_cols else None
+
         for k, v in hlines.items():
-            # if not v: # if no value just skip
-                # continue
+            if not v:
+                dbug(f"Ooops {k=} {v=}")
+                continue
             hline_label = f"{k}={v}"
             hline = float(v)
-            if hline:
-                # ymin, ymax = plt.gca().get_ylim()
-                # diff = ymin - ymax
-                # dbug(diff)
-                # v_offset = ((ymax-ymin)/10)
-                # v_offset = 0.1
-                # dbug(v_offset)
-                if float(hline) > 0:
-                    max_val = max(col_d[col])
-                    max_indx = col_d[col].index(max_val)
-                    plot_l = [hline] * len(dates)
-                    top_plt.plot(dates, plot_l , label=hline_label)
-                    # plt.annotate(f'{hline_label}', xy=(dates[int(len(dates)/2)], hline), xytext=(5, v_offset), textcoords='offset points', ha='left', va='center',
-                    # top_plt.annotate(f'{hline_label}', xy=(dates[max_indx], hline), xytext=(dates[max_indx], hline + v_offset), 
-                    # dbug(dates[0])
-                    top_plt.annotate(f'{hline_label}', xy=(dates[0], hline), xytext=(dates[0], hline + v_offset)) #, 
-                        # arrowprops=dict(facecolor='black', arrowstyle='->'))
+            if hline > 0:
+                if ref_col:
+                    clean_col_vals = [val for val in col_d[ref_col] if val is not None and isnumber(val)]
+                    if not clean_col_vals:
+                        dbug(f"Warning: No valid numeric values found in column {ref_col} for hline annotation.")
+                        continue
+                    max_val = max(clean_col_vals)
+                    max_indx = col_d[ref_col].index(max_val)
+                plot_l = [hline] * len(dates)
+                top_plt.plot(dates, plot_l, label=hline_label)
+                top_plt.annotate(f"{hline_label}", xy=(dates[0], hline), xytext=(dates[0], hline + v_offset))
+    # if hlines:
+    #     # dbug(hlines)
+    #     for col in list(col_d.keys()):
+    #         if "_ma" in col:
+    #             continue
+    #     diff = top_plt_max - top_plt_min
+    #     # dbug(f"{diff=}")
+    #     v_offset = (diff/100)
+    #     # dbug(f"{len(hlines)=} {hlines=} now loop through hlines with k,v")
+    #     for k, v in hlines.items():
+    #         if not v: # if no value just skip
+    #             dbug(f"Ooops {k=} {v=}")
+    #             continue
+    #         # dbug(f"{k=} {v=}")
+    #         hline_label = f"{k}={v}"
+    #         hline = float(v)
+    #         if hline:
+    #             # ymin, ymax = plt.gca().get_ylim()
+    #             # diff = ymin - ymax
+    #             # dbug(diff)
+    #             # v_offset = ((ymax-ymin)/10)
+    #             # v_offset = 0.1
+    #             # dbug(f"{v_offset=} {hline=}")
+    #             if float(hline) > 0:
+    #                 # dbug(f"{col=}")
+    #                 clean_col_vals = [v for v in col_d[col] if v is not None and isnumber(v)]
+    #                 if not clean_col_vals:
+    #                     dbug(f"Warning: No valid numeric values found in column {col} for hline annotation.")
+    #                     continue
+    #                 # max_val = max(col_d[col])
+    #                 max_val = max(clean_col_vals)
+    #                 # dbug(f"{max_val=}")
+    #                 max_indx = col_d[col].index(max_val)
+    #                 plot_l = [hline] * len(dates)
+    #                 # dbug(f"{plot_l=}")
+    #                 top_plt.plot(dates, plot_l , label=hline_label)
+    #                 # plt.annotate(f'{hline_label}', xy=(dates[int(len(dates)/2)], hline), xytext=(5, v_offset), textcoords='offset points', ha='left', va='center',
+    #                 # top_plt.annotate(f'{hline_label}', xy=(dates[max_indx], hline), xytext=(dates[max_indx], hline + v_offset), 
+    #                 # dbug(dates[0])
+    #                 top_plt.annotate(f'{hline_label}', xy=(dates[0], hline), xytext=(dates[0], hline + v_offset)) #, 
+    #                     # arrowprops=dict(facecolor='black', arrowstyle='->'))
+    # dbug("This is just before subplot")
     # """--== Subplot ==--"""
     if subplot_name:
         # dbug(len(subplot_l))
@@ -16690,11 +17218,35 @@ def gplot(data, *args, **kwargs):
     # === Annotate endpoints === #
     if endpoints:
         for col in list(col_d.keys()):
-            top_plt.annotate(f'{col_d[col][-1]}', xy=(dates[-1], col_d[col][-1]), xytext=(5, 0),
-                    textcoords='offset points', ha='left', va='center')
-        for col in list(col_d.keys()):
-            top_plt.annotate(f'{col_d[col][0]}', xy=(dates[0], col_d[col][0]), xytext=(-5, 0),
-                    textcoords='offset points', ha='left', va='center')
+            if "_ma" in col:
+                continue
+            last_val = col_d[col][-1]
+            first_val = col_d[col][0]
+            if last_val is not None:
+                top_plt.annotate(
+                    f"{last_val}",
+                    xy=(dates[-1], last_val),
+                    xytext=(5, 0),
+                    textcoords="offset points",
+                    ha="left",
+                    va="center",
+                )
+            if first_val is not None:
+                top_plt.annotate(
+                    f"{first_val}",
+                    xy=(dates[0], first_val),
+                    xytext=(-5, 0),
+                    textcoords="offset points",
+                    ha="left",
+                    va="center",
+                )
+    # if endpoints:
+    #     for col in list(col_d.keys()):
+    #         top_plt.annotate(f'{col_d[col][-1]}', xy=(dates[-1], col_d[col][-1]), xytext=(5, 0),
+    #                 textcoords='offset points', ha='left', va='center')
+    #     for col in list(col_d.keys()):
+    #         top_plt.annotate(f'{col_d[col][0]}', xy=(dates[0], col_d[col][0]), xytext=(-5, 0),
+    #                 textcoords='offset points', ha='left', va='center')
     # === Annotate minmax === #
     # dbug(minmax)
     if minmax:
@@ -16712,7 +17264,7 @@ def gplot(data, *args, **kwargs):
             # if col.startswith("ma"):
                 # continue  # skip moving averages
             if "_ma" in col:
-                continue  # <--- THIS IS WHERE IT GOES: skips moving averages so it only annotates raw data columns
+                continue  # <---  skips moving averages so it only annotates raw data columns
             max_val = max(col_d[col])
             # dbug(max_val)
             max_indx = col_d[col].index(max_val)
@@ -16732,6 +17284,7 @@ def gplot(data, *args, **kwargs):
                 # dbug(max_indx)
                 top_plt.annotate(f'Min: ({min_val})', xy=(dates[min_indx], min_val), xytext=(dates[min_indx], min_val + v_offset),
                      arrowprops=dict(facecolor='black', arrowstyle='->'))
+    # dbug("This is just before box_text")
     # === add text box (using axes coordinates) === #
     if box_text:
         if isinstance(box_text, str):
@@ -16755,410 +17308,414 @@ def gplot(data, *args, **kwargs):
         plt.figtext(0.5, 0.01, footer, ha='center', fontsize=11)
     # === pull the trigger save & show === #
     # plt.tight_layout()  # recommended for subplots
+    # dbug(f"This is before plt.show {plt=} {savefile=}")
     if savefile: # NOTE!!!! this has to be called BEFORE plt.show !
           plt.savefig(f"{savefile}")
     if show:  # default is True
         plt.show()
-    # dbug(ask_b)
+    # dbug(f"This is after plt.show {plt=} {savefile=}")
     if ask_b:
         askYN()
     # == debug and return == #
+    # dbug(f"gplot exiting successfully. Returning rows count: {len(rows)}, cols: {list(col_d.keys())}")
     return data
     # == EOB def gplot(data, *args, **kwargs): == #
 
+# alias 
+quick_plot = gplot
 
-# ####################################
-def quick_plot(data, *args, **kwargs):
-    # ################################
-    """
-    purpose: quick display of data in  a file or in dataframe
-        displays a plot on a web browser if requested
-    required: data: df | str (filename: csv or dat filename) | list (of lists)
-    options:
-        - centered: bool
-        - title: str
-        - footer: str
-        - choose: bool             # invokes gselect multi mode to allow selections of columns to display in the plot (graph)
-        - selections: list         # you can declare what columns to plot
-        - web: bool                # displays to your browser instead of a plot figure
-        - dat: bool | str          # I sometimes use a commented firstline for headers -
-                                   # using 'dat' declares this to be true, if character is used ie dat=":"
-                                   # then that will be used as the delimiter
-        - type: str                # default=line, bar, barh, hist, box, kde, density, area, pie, scatter, hexbin
-        - colnames: list | str     # default = [] if it is a str="firstrow" then the firstrow obviously will be treated as colnames
-        - mavgs: bool              # 50 day and 200 day moving averages added to plot
-        - box_text: str | list     # string or lines to add to a box in fuger default=""
-        - subplot: str             # sub plot with area under filled using colname = subplot
-        - save_file: str           # name of file to save the plot figure to.  default=""
-        - delimiter: str           # assumes a filename for data (above) and use delimiter to seperate elements in each line of the file
-        - hlines: dict             # dictionary eg: {"target": 44, "strike": 33, ...} can be one or several
-        - pblines: bool            # pullback_lines - only useful for stock history charts
-        - rnd: int                 # round numbers to int - only useful if show or prnt is invoked for gtable display (see option show | prnt)
-        - show | prnt: bool        # shows/prints a limited (see tail option) amount of data in a table centered (for debugging or checking)
-        - tail: int                # for the last n rows of the df default=15
-        - fix: bool                # fix will convert all lines/rows to have same number of columns as the first line in a list of lists
-    # returns: df
-    returns:
-        - lol  # list of rows each of which is a list of columns
-    notes: 
-        - if a filename is used as data it will get "purified" by removing all comments first (except the first line of a dat file.)
-            tail, title and footer only affect the gtable if show is True
-        - this function turns all column names into lower case to avoid choice or selection issues
-        - TODO might add a "capitalize" option to make all colnames capitalized... 20240201
-    notes:
-        - this will be depracated for gplot()
-    """
-    # """--== debugging ==--"""
-    # dbug(called_from())
-    # dbug(data)
-    # dbug(data[:3])
-    # dbug(type(data))
-    # dbug(f"type(data): {type(data)}")
-    # dbug(args)
-    # dbug(kwargs)
-    # """--== Imports ==--"""
-    import matplotlib.pyplot as plt
-    import plotly.express as px
-    # import pandas as pd
-    # """--== prep ==--"""
-    try:
-        plt.close()  # close any plt window
-        # plt.clf()  # clear and existing plots
-    except Exception as Error:
-        dbug(f"Problem with plt... Error: {Error}")
-        return
-    # """--== Config ==--"""
-    show = arg_val(["show"], args, kwargs, dflt=False)
-    show=1
-    choose = arg_val(["choose", "multi", 'multiple'], args, kwargs, dflt=False)
-    selections = kvarg_val(["selections", "select", "choices", "selected"], kwargs, dflt=[])
-    selections = [selection.lower() for selection in selections]  # my preference and avoids case confusion later
-    # dbug(f"selections: {selections} {called_from()}")
-    title = kvarg_val("title", kwargs, dflt="")
-    footer = kvarg_val("footer", kwargs, dflt="")
-    tail = kvarg_val("tail", kwargs, dflt=15)
-    centered_b = arg_val(["centered", "center"], args, kwargs, dflt=True)
-    web_b = arg_val(['web', 'browser'], args, kwargs, dflt=False)
-    colnames = kvarg_val(['colnames', 'col_names', 'columns'], kwargs, dflt=[])
-    firstrow_b = arg_val(["firstrow", "first", "firstline"], args, kwargs, dflt=False)
-    # dbug(colnames)
-    # kind = kvarg_val(['kind', 'type', 'style'], kwargs, dflt='line')  # line, bar, barh, hist, box, kde, density, area, pie, scatter, hexbin
-    dat = kvarg_val(["dat"], kwargs, dflt=False)
-    dat = arg_val(["dat"], args, kwargs, dflt=dat)  # this needs to be here in combination w/above
-    mavgs = arg_val(["mavgs", "mavg", "moving_avgs"], args, kwargs, dflt=False)
-    box_text = kvarg_val(["box_text", 'box_txt', "text", "txt"], kwargs, dflt="")
-    savefile = kvarg_val(["save", "savefile", "save_file"], kwargs, dflt="")
-    hlines = kvarg_val(["trgt", "target", 'strike', "line", "hline", "hlines"], kwargs, dflt=0)  # must be a dictionary
-    subplot = kvarg_val(["subplot", "sub_plot", "sub"], kwargs, dflt="")
-    subplot = subplot.lower()  # this avoids case confusion later
-    # dbug(subplot)
-    pb_lines = arg_val(["pb_lines", "pblines", "pullback_lines", "plines"], args, kwargs, dflt=False)  # only useful for stock history charts
-    delimiter = kvarg_val(["delim", "delimiter", "dlmtr"], kwargs, dflt=",")
-    # index_b = arg_val(["index", "indexes", "idx"], args, kwargs, dflt=False)
-    rnd = kvarg_val(["rnd", "round"], kwargs, dflt=0)
-    fix_b = arg_val(['fix', 'fix_b'], args, kwargs, dflt=True)
-    ask_b = arg_val(['ask'], args, kwargs, dflt=False)  # TODO WIP
-    # """--== Inits ==--"""
-    selections_l = []
-    hline_name = "HLine"
-    simple_list = False
-    # """--== Convert to df ==--"""
-    # dbug(data)
-    # dbug(type(data), 'ask')
-    # dtype = data_type(data, 'prnt')
-    if 'pandas' not in sys.modules:
-        import pandas as pd
-    if isinstance(data, pd.DataFrame):
-        df = data
-        # dbug(df.head(2))
-        # dbug(colnames)
-        # dbug(df.info())
-        src = "df"
-    if isinstance(data, str):
-        dbug(f"data: {data} is probably a path/filename")
-        if file_exists(data):
-            dbug("assuming it is a csv file")
-            # df = pd.read_csv(data, thousands=',', comment="#", header=0, on_bad_lines='warn', engine='python', infer_datetime_format=True)
-            # dbug(dat)
-            # df = cat_file(data, 'df', 'hdr', dat=dat, nums=True, delim=delimiter, index=index)
-            dbug(data)
-            df = cat_file(data, 'df')
-            dbug(df[:3])
-            dat = False
-            df = cat_file(data, 'df', 'hdr', dat=dat, nums=True, delim=delimiter, index=False)
-            # dbug(df[:3])
-            # dbug(df.info())
-            src = f"File: {data}"
-        else:
-            dbug(f"file: {data} appears to not exist... returning")
-            return
-    # dbug(type(data), 'ask')
-    if isinstance(data, dict):
-        df = pd.DataFrame.from_dict(data)
-        if colnames in ('firstrow', 'first_row', 'firstline', 'first_line'):
-            colnames = data[0]
-            data = data[1:]
-        src = "df"
-        # dbug(src)
-    # dbug(colnames)
-    if isinstance(data, list):
-        # dbug(data)
-        if not isinstance(data[0], list):
-            # dbug("This must be a simple list")
-            simple_list = True
-            # colnames.insert(0, "Index")
-            # dbug(colnames)
-            # dbug(data[:2])
-        if isinstance(data[0], list):
-            # dbug("data must be a list of lists")
-            # this is an lol so...
-            if colnames in ("firstrow", "first", "firstline") or dat or firstrow_b:
-                colnames = data[0]
-            if fix_b:
-                # fix all the line lengths if needed
-                cnvrt(data, 'fix')
-            data = data[1:]
-        df = pd.DataFrame(data)
-        # dbug(df.head(2))
-        # dbug(df.index.name)
-        if colnames != []:
-            # dbug(df)
-            # dbug(colnames)
-            if colnames in ("firstrow", "firstline", "rowone", "first"):
-                colnames = df.iloc[0].tolist()  # first row for the header/colnames
-            df.columns = colnames
-        src = "list"
-        # if colnames[0] != df.index.name:
-        if not simple_list:
-            # this therefore should be a lol
-            df = df.set_index(colnames[0])  # set the index to the first column
-    # """--== Process ==--"""
-    dbug(df.head(3))
-    dbug(colnames)
-    if colnames != []:
-        if colnames in ("firstrow", 'firstline', "first", "rowone"):
-            # dbug(df)
-            colnames = list(df.iloc[0])
-            # dbug(colnames)
-            df.columns = colnames
-            # dbug(colnames)
-            df = df.iloc[1:]
-            # dbug(df.head(2))
-        # dbug(colnames)
-        if not simple_list:
-            # dbug(f"Check the number of supplied colnames (len(colnames): {len(colnames)}), should be {len(df.columns)}")
-            colnames = df.columns.to_list()
-            colnames = [colnames.lower() for colnames in colnames]  # my preference and makes the colnames more predictable
-            # df
-            # colnames.insert(0, df.index.name)
-        else:
-            df.columns = colnames
-    # dbug(f"Now all conversions done including colnames: {colnames}  df:{df}")
-    colnames = df.columns.to_list()
-    dbug(f"colnames: {colnames}")  # index_l: {df.index.to_list()}")
-    colnames = [colnames.lower() for colnames in colnames]  # my preference and makes the colnames more predictable
-    # dbug(colnames)
-    df_colnames = df.columns.to_list()
-    rename_d = dict(zip(df_colnames, colnames))
-    df.rename(columns=rename_d, inplace=True)
-    # now all colnames are lowercase
-    if df.index.name is not None:
-        # dbug(f"inserting colnames: {colnames}")
-        new_index_name = df.index.name.lower()  # my preference
-        df.index.name= new_index_name
-        colnames.insert(0, new_index_name)  # now insert the index name as the first colname
-    # now the index name has been changed to lowercase
-    # gtable(df.head(int(tail)), 'hdr', 'prnt', title=title + f" df.head({tail}) index name is now lower case", footer=footer, centered=centered_b, rnd=rnd)
-    if show:
-        footer = f"{footer} Source: {src} "
-        df = df.round(3)  # TODO make this a config option??
-        if show:
-            footer = footer + " " + dbug('here')
-        # gtable(df.head(int(tail)), 'hdr', 'prnt', title=title + f" df.head({tail})", footer=footer, centered=centered_b, rnd=rnd)
-        gtable(df.tail(int(tail)), 'hdr', 'prnt', title=title + f" df.tail({tail})", footer=footer, centered=centered_b, rnd=rnd)
-    # dbug(df.head(3))
-    # dbug(colnames)
-    # dbug(df.columns.to_list())
-    # """--== SEP_LINE ==--"""
-    choices_l = colnames[1:]
-    # dbug(choices_l)
-    if selections != []:
-        if isinstance(selections, str):
-            selections = [selections]
-        selections_l = selections
-        # dbug(f"selections: {selections} selections_l: {selections_l}")
-    else:
-        # dbug(colnames)
-        selections_l = colnames[1:]
-    # dbug(selections_l)
-    if choose:
-        selected_l = []
-        selections_l = gselect(choices_l, centered=centered_b, width=140, title=title, rtrn="v", prompt="Add the desired column", footer=f"Selected: {selected_l}", quit=True, multi=True, dflt="q")
-        if selections_l == []:
-            return df
-    if selections_l == []:
-        if colnames[0] == df.index.name:
-            selections_l = colnames[1:]
-        else:
-            selections_l = colnames
-    # dbug(selections_l)
-    # ### moving avgs ### #
-    if mavgs:
-        # dbug(f"selections_l: {selections_l} mavgs: {mavgs} colnames: {colnames}")
-        df["50ma"] = df[selections_l[0]].rolling(window=50, min_periods=0).mean()
-        df["200ma"] = df[selections_l[0]].rolling(window=200, min_periods=0).mean()
-        selections_l.append("50ma")
-        selections_l.append("200ma")
-        df = df.dropna()  # inplace=True)
-        # last_50ma = round(df["50ma"].iloc[-1], 2)
-        # last_200ma = round(df["200ma"].iloc[-1])
-    # """--== hlines ==--"""
-    if isinstance(hlines, dict):
-        for k, v in hlines.items():
-            if isempty(v):
-                continue
-            hline_name = k
-            hline = float(v)
-            if hline != "":
-                if float(hline) > 0:
-                    # dbug(len(df))
-                    hline_col = []
-                    for x in range(len(df)):
-                        hline_col.append(hline)
-                    df[hline_name] = hline_col
-                    selections_l.append(hline_name)
-    # """--== SEP_LINE ==--"""
-    df = df.reset_index()  # inplace=True)
-    if web_b:
-        # """--== for browser display ==--"""
-        fig = px.line(df, x=colnames[0], y=selections_l, title=title)
-        # dbug("Doing fig.show()")
-        fig.show()
-    else:
-        # dbug("Not a web request")
-        if "date" in str(colnames[0]).lower() or "time" in str(colnames[0]).lower():
-            if colnames[0] != df.index.name:
-                my_df = df.set_index(colnames[0])
-            else:
-                my_df = df
-        else:
-            # dbug(df)
-            my_df = df
-        for col in colnames[1:]:  # cut out the date/time/x scale
-            if col in selections_l:
-                my_df[col] = my_df[col].astype(float)
-                # dbug("attepted fix here")
-        # """--==  fix dateseries on first column if it has time or date in the name ==--"""
-        # dbug(f"colnames: [{colnames[0]}]")
-        if has_substr(colnames[0].lower(), ["date", "time"]):
-            # dbug(df[:2])
-            # dbug(df.iloc[0][0])
-            # dbug(colnames)
-            if df.index.name == colnames[0]:
-                date_entry = df.first_valid_index()
-            else:
-                date_entry = str(df.iloc[0][0])
-            # dbug(date_entry)
-            dtformat = get_dtime_format(date_entry)
-            # dbug(dtformat)
-            if dtformat != "%Y-%m-%d":
-                # df.iloc[:, 0] = pd.to_datetime(pd.Series(df.iloc[:, 0]), format=dtformat, errors='coerce')
-                my_df = pd.to_datetime(pd.Series(df.iloc[:, 0]), format=dtformat, errors='coerce')
-        # """--== SEP_LINE ==--"""
-        pri_min = df[selections_l[0]].min()
-        pri_max = df[selections_l[0]].max()
-        # """--== SEP_LINE ==--"""
-        try:
-            pri_max = round(float(pri_max))
-            pri_min = round(float(pri_min), 2)
-            footer += f"\nMin-Max: {pri_min}-{pri_max}"
-        except Exception as Error:
-            dbug(Error)
-        # """--== SEP_LINE ==--"""
-        # this section breaks ????
-        grid = (6, 1)  # aka shape
-        top_loc = (0, 0)
-        bot_loc = (5, 0)
-        # """--== SEP_LINE ==--"""
-        top_plt = plt.subplot2grid(grid, top_loc, rowspan=5, colspan=1)  # THIS SEEMS PROBLEMATIC, NOT SURE WHY - if chromebook... reboot
-        # dbug(selections_l)
-        top_plt.plot(df[selections_l], label=selections_l)
-        top_plt.legend(loc="upper right")
-        top_plt.set_title(title)
-        # """--== SEP_LINE ==--"""
-        # dbug("Now adding title to plt")
-        plt.title(title)
-        # """--== SEP_LINE ==--"""
-        if box_text != "":
-            if isinstance(box_text, list):
-                box_text = "\n".join(box_text)
-                box_text = parse_codes(box_text, 'escaped')
-            # properties
-            props = dict(boxstyle='round', facecolor='wheat', alpha=1.0)
-            top_plt.text(0.01, 0.97, box_text, transform=top_plt.transAxes, fontsize=10,
-                verticalalignment='top', bbox=props)
-            top_plt.legend(loc='upper right')
-        # """--== SEP_LINE ==--"""
-        if subplot:
-            bot_plt = plt.subplot2grid(grid, bot_loc, rowspan=1, colspan=1)
-            bot_plt.fill_between(df.index, df[subplot], label=subplot, color="blue", facecolor='grey')
-            bot_plt.legend(loc="upper right")
-            # plt.subplots_adjust(hspace=1)  # make no diff???
-        # """--== pull_back lines ==--"""
-        if pb_lines:
-            # indx_len = len(df.index)
-            x_val = df.index[0]
-            # """--== correction mrkt ==--"""
-            try:
-                correction = round(0.9 * float(pri_max), 2)  # 10% pull back
-            except Exception as Error:
-                correction = 0
-                dbug(Error)
-            top_plt.axhline(y=correction, color='cyan', linestyle="--")
-            if len(box_text) < 10:
-                top_plt.text(x_val, correction, "Correction[10%]", va='center', ha='left', backgroundcolor='w')
-            # """--== bear mrkt ==--"""
-            bear = 0.8 * pri_max  # 20% pull back
-            top_plt.axhline(y=bear, color='cyan', linestyle="-.")
-            if len(box_text) < 10:
-                top_plt.text(x_val, bear, "Bear[20%]", va='center', ha='left', backgroundcolor='w')
-            # """--== superbear mrkt ==--"""
-            superbear = 0.7 * pri_max  # 30% pull back
-            top_plt.axhline(y=superbear, color='cyan', linestyle="-.")
-            if len(box_text) < 10:
-                top_plt.text(x_val, superbear, "SuperBear[30%]", va='center', ha='left', backgroundcolor='w')
-            # """--== ultrabear mrkt ==--"""
-            uberbear = 0.6 * pri_max  # 40% pull back
-            top_plt.axhline(y=uberbear, color='cyan', linestyle="-.")
-            if len(box_text) < 10:
-                top_plt.text(x_val, uberbear, "UberBear[40%]", va='center', ha='left', backgroundcolor='w')
-        # """--== SEP_LINE ==--"""
-        footer = "\n\n" + footer + f" {dbug('here')} "
-        plt.figtext(0.5, 0.01, footer, ha='center', fontsize=11)
-        plt.gcf().set_size_inches(15, 5)
-        if len(subplot) > 0:
-            plt.gcf().set_size_inches(15, 6)
-        # """--== save plot file ==--"""
-        if savefile != "":
-            # NOTE!!!! this has to be called BEFORE plt.show !!!! NOTE #
-            # dbug(f"Saving file: {savefile}")
-            plt.savefig(f"{savefile}")
-        # """--== chromebook problem with display of plot ==--"""
-        # dbug("Checking for chromebook...")
-        if file_exists("/opt/google/cros-containers", type='dir'):
-            # dbug("This is a chromebook... so plot_show will fail ... you might try 'sudo apt get python3-tk' ...")
-            if askYN(f"This is a chromebook ... Do you want to open the graph file {savefile} with feh", "y", 'centered'):
-                cmd = "feh " + savefile
-                run_cmd(cmd)
-        else:
-            # dbug("Running plt.show()")
-            plt.show()
-    # dbug(f"Returning df: {df} as an lol")
-    my_lol = cnvrt(df)
-    if ask_b:
-        askYN()
-    return my_lol
-    # ### EOB def quick_plot(data, *args, **kwargs): ### #
+# # ####################################
+# def quick_plot(data, *args, **kwargs):
+#     # ################################
+#     """
+#     purpose: quick display of data in  a file or in dataframe
+#         displays a plot on a web browser if requested
+#     required: data: df | str (filename: csv or dat filename) | list (of lists)
+#     options:
+#         - centered: bool
+#         - title: str
+#         - footer: str
+#         - choose: bool             # invokes gselect multi mode to allow selections of columns to display in the plot (graph)
+#         - selections: list         # you can declare what columns to plot
+#         - web: bool                # displays to your browser instead of a plot figure
+#         - dat: bool | str          # I sometimes use a commented firstline for headers -
+#                                    # using 'dat' declares this to be true, if character is used ie dat=":"
+#                                    # then that will be used as the delimiter
+#         - type: str                # default=line, bar, barh, hist, box, kde, density, area, pie, scatter, hexbin
+#         - colnames: list | str     # default = [] if it is a str="firstrow" then the firstrow obviously will be treated as colnames
+#         - mavgs: bool              # 50 day and 200 day moving averages added to plot
+#         - box_text: str | list     # string or lines to add to a box in fuger default=""
+#         - subplot: str             # sub plot with area under filled using colname = subplot
+#         - save_file: str           # name of file to save the plot figure to.  default=""
+#         - delimiter: str           # assumes a filename for data (above) and use delimiter to seperate elements in each line of the file
+#         - hlines: dict             # dictionary eg: {"target": 44, "strike": 33, ...} can be one or several
+#         - pblines: bool            # pullback_lines - only useful for stock history charts
+#         - rnd: int                 # round numbers to int - only useful if show or prnt is invoked for gtable display (see option show | prnt)
+#         - show | prnt: bool        # shows/prints a limited (see tail option) amount of data in a table centered (for debugging or checking)
+#         - tail: int                # for the last n rows of the df default=15
+#         - fix: bool                # fix will convert all lines/rows to have same number of columns as the first line in a list of lists
+#     # returns: df
+#     returns:
+#         - lol  # list of rows each of which is a list of columns
+#     notes: 
+#         - if a filename is used as data it will get "purified" by removing all comments first (except the first line of a dat file.)
+#             tail, title and footer only affect the gtable if show is True
+#         - this function turns all column names into lower case to avoid choice or selection issues
+#         - TODO might add a "capitalize" option to make all colnames capitalized... 20240201
+#     notes:
+#         - this will be depracated for gplot()
+#     """
+#     # """--== debugging ==--"""
+#     # dbug(called_from())
+#     # dbug(data)
+#     # dbug(data[:3])
+#     # dbug(type(data))
+#     # dbug(f"type(data): {type(data)}")
+#     # dbug(args)
+#     # dbug(kwargs)
+#     # """--== Imports ==--"""
+#     import matplotlib.pyplot as plt
+#     import plotly.express as px
+#     # import pandas as pd
+#     # """--== prep ==--"""
+#     try:
+#         plt.close()  # close any plt window
+#         # plt.clf()  # clear and existing plots
+#     except Exception as Error:
+#         dbug(f"Problem with plt... Error: {Error}")
+#         return
+#     # """--== Config ==--"""
+#     show = arg_val(["show"], args, kwargs, dflt=False)
+#     show=1
+#     choose = arg_val(["choose", "multi", 'multiple'], args, kwargs, dflt=False)
+#     selections = kvarg_val(["selections", "select", "choices", "selected"], kwargs, dflt=[])
+#     selections = [selection.lower() for selection in selections]  # my preference and avoids case confusion later
+#     # dbug(f"selections: {selections} {called_from()}")
+#     title = kvarg_val("title", kwargs, dflt="")
+#     footer = kvarg_val("footer", kwargs, dflt="")
+#     tail = kvarg_val("tail", kwargs, dflt=15)
+#     centered_b = arg_val(["centered", "center"], args, kwargs, dflt=True)
+#     web_b = arg_val(['web', 'browser'], args, kwargs, dflt=False)
+#     colnames = kvarg_val(['colnames', 'col_names', 'columns'], kwargs, dflt=[])
+#     firstrow_b = arg_val(["firstrow", "first", "firstline"], args, kwargs, dflt=False)
+#     # dbug(colnames)
+#     # kind = kvarg_val(['kind', 'type', 'style'], kwargs, dflt='line')  # line, bar, barh, hist, box, kde, density, area, pie, scatter, hexbin
+#     dat = kvarg_val(["dat"], kwargs, dflt=False)
+#     dat = arg_val(["dat"], args, kwargs, dflt=dat)  # this needs to be here in combination w/above
+#     mavgs = arg_val(["mavgs", "mavg", "moving_avgs"], args, kwargs, dflt=False)
+#     box_text = kvarg_val(["box_text", 'box_txt', "text", "txt"], kwargs, dflt="")
+#     savefile = kvarg_val(["save", "savefile", "save_file"], kwargs, dflt="")
+#     hlines = kvarg_val(["trgt", "target", 'strike', "line", "hline", "hlines"], kwargs, dflt=0)  # must be a dictionary
+#     subplot = kvarg_val(["subplot", "sub_plot", "sub"], kwargs, dflt="")
+#     subplot = subplot.lower()  # this avoids case confusion later
+#     # dbug(subplot)
+#     pb_lines = arg_val(["pb_lines", "pblines", "pullback_lines", "plines"], args, kwargs, dflt=False)  # only useful for stock history charts
+#     delimiter = kvarg_val(["delim", "delimiter", "dlmtr"], kwargs, dflt=",")
+#     # index_b = arg_val(["index", "indexes", "idx"], args, kwargs, dflt=False)
+#     rnd = kvarg_val(["rnd", "round"], kwargs, dflt=0)
+#     fix_b = arg_val(['fix', 'fix_b'], args, kwargs, dflt=True)
+#     ask_b = arg_val(['ask'], args, kwargs, dflt=False)  # TODO WIP
+#     # """--== Inits ==--"""
+#     selections_l = []
+#     hline_name = "HLine"
+#     simple_list = False
+#     # """--== Convert to df ==--"""
+#     # dbug(data)
+#     # dbug(type(data), 'ask')
+#     # dtype = data_type(data, 'prnt')
+#     if 'pandas' not in sys.modules:
+#         import pandas as pd
+#     if isinstance(data, pd.DataFrame):
+#         df = data
+#         # dbug(df.head(2))
+#         # dbug(colnames)
+#         # dbug(df.info())
+#         src = "df"
+#     if isinstance(data, str):
+#         dbug(f"data: {data} is probably a path/filename")
+#         if file_exists(data):
+#             dbug("assuming it is a csv file")
+#             # df = pd.read_csv(data, thousands=',', comment="#", header=0, on_bad_lines='warn', engine='python', infer_datetime_format=True)
+#             # dbug(dat)
+#             # df = cat_file(data, 'df', 'hdr', dat=dat, nums=True, delim=delimiter, index=index)
+#             dbug(data)
+#             df = cat_file(data, 'df')
+#             dbug(df[:3])
+#             dat = False
+#             df = cat_file(data, 'df', 'hdr', dat=dat, nums=True, delim=delimiter, index=False)
+#             # dbug(df[:3])
+#             # dbug(df.info())
+#             src = f"File: {data}"
+#         else:
+#             dbug(f"file: {data} appears to not exist... returning")
+#             return
+#     # dbug(type(data), 'ask')
+#     if isinstance(data, dict):
+#         df = pd.DataFrame.from_dict(data)
+#         if colnames in ('firstrow', 'first_row', 'firstline', 'first_line'):
+#             colnames = data[0]
+#             data = data[1:]
+#         src = "df"
+#         # dbug(src)
+#     # dbug(colnames)
+#     if isinstance(data, list):
+#         # dbug(data)
+#         if not isinstance(data[0], list):
+#             # dbug("This must be a simple list")
+#             simple_list = True
+#             # colnames.insert(0, "Index")
+#             # dbug(colnames)
+#             # dbug(data[:2])
+#         if isinstance(data[0], list):
+#             # dbug("data must be a list of lists")
+#             # this is an lol so...
+#             if colnames in ("firstrow", "first", "firstline") or dat or firstrow_b:
+#                 colnames = data[0]
+#             if fix_b:
+#                 # fix all the line lengths if needed
+#                 cnvrt(data, 'fix')
+#             data = data[1:]
+#         df = pd.DataFrame(data)
+#         # dbug(df.head(2))
+#         # dbug(df.index.name)
+#         if colnames != []:
+#             # dbug(df)
+#             # dbug(colnames)
+#             if colnames in ("firstrow", "firstline", "rowone", "first"):
+#                 colnames = df.iloc[0].tolist()  # first row for the header/colnames
+#             df.columns = colnames
+#         src = "list"
+#         # if colnames[0] != df.index.name:
+#         if not simple_list:
+#             # this therefore should be a lol
+#             df = df.set_index(colnames[0])  # set the index to the first column
+#     # """--== Process ==--"""
+#     dbug(df.head(3))
+#     dbug(colnames)
+#     if colnames != []:
+#         if colnames in ("firstrow", 'firstline', "first", "rowone"):
+#             # dbug(df)
+#             colnames = list(df.iloc[0])
+#             # dbug(colnames)
+#             df.columns = colnames
+#             # dbug(colnames)
+#             df = df.iloc[1:]
+#             # dbug(df.head(2))
+#         # dbug(colnames)
+#         if not simple_list:
+#             # dbug(f"Check the number of supplied colnames (len(colnames): {len(colnames)}), should be {len(df.columns)}")
+#             colnames = df.columns.to_list()
+#             colnames = [colnames.lower() for colnames in colnames]  # my preference and makes the colnames more predictable
+#             # df
+#             # colnames.insert(0, df.index.name)
+#         else:
+#             df.columns = colnames
+#     # dbug(f"Now all conversions done including colnames: {colnames}  df:{df}")
+#     colnames = df.columns.to_list()
+#     dbug(f"colnames: {colnames}")  # index_l: {df.index.to_list()}")
+#     colnames = [colnames.lower() for colnames in colnames]  # my preference and makes the colnames more predictable
+#     # dbug(colnames)
+#     df_colnames = df.columns.to_list()
+#     rename_d = dict(zip(df_colnames, colnames))
+#     df.rename(columns=rename_d, inplace=True)
+#     # now all colnames are lowercase
+#     if df.index.name is not None:
+#         # dbug(f"inserting colnames: {colnames}")
+#         new_index_name = df.index.name.lower()  # my preference
+#         df.index.name= new_index_name
+#         colnames.insert(0, new_index_name)  # now insert the index name as the first colname
+#     # now the index name has been changed to lowercase
+#     # gtable(df.head(int(tail)), 'hdr', 'prnt', title=title + f" df.head({tail}) index name is now lower case", footer=footer, centered=centered_b, rnd=rnd)
+#     if show:
+#         footer = f"{footer} Source: {src} "
+#         df = df.round(3)  # TODO make this a config option??
+#         if show:
+#             footer = footer + " " + dbug('here')
+#         # gtable(df.head(int(tail)), 'hdr', 'prnt', title=title + f" df.head({tail})", footer=footer, centered=centered_b, rnd=rnd)
+#         gtable(df.tail(int(tail)), 'hdr', 'prnt', title=title + f" df.tail({tail})", footer=footer, centered=centered_b, rnd=rnd)
+#     # dbug(df.head(3))
+#     # dbug(colnames)
+#     # dbug(df.columns.to_list())
+#     # """--== SEP_LINE ==--"""
+#     choices_l = colnames[1:]
+#     # dbug(choices_l)
+#     if selections != []:
+#         if isinstance(selections, str):
+#             selections = [selections]
+#         selections_l = selections
+#         # dbug(f"selections: {selections} selections_l: {selections_l}")
+#     else:
+#         # dbug(colnames)
+#         selections_l = colnames[1:]
+#     # dbug(selections_l)
+#     if choose:
+#         selected_l = []
+#         selections_l = gselect(choices_l, centered=centered_b, width=140, title=title, rtrn="v", prompt="Add the desired column", footer=f"Selected: {selected_l}", quit=True, multi=True, dflt="q")
+#         if selections_l == []:
+#             return df
+#     if selections_l == []:
+#         if colnames[0] == df.index.name:
+#             selections_l = colnames[1:]
+#         else:
+#             selections_l = colnames
+#     # dbug(selections_l)
+#     # ### moving avgs ### #
+#     if mavgs:
+#         # dbug(f"selections_l: {selections_l} mavgs: {mavgs} colnames: {colnames}")
+#         df["50ma"] = df[selections_l[0]].rolling(window=50, min_periods=0).mean()
+#         df["200ma"] = df[selections_l[0]].rolling(window=200, min_periods=0).mean()
+#         selections_l.append("50ma")
+#         selections_l.append("200ma")
+#         df = df.dropna()  # inplace=True)
+#         # last_50ma = round(df["50ma"].iloc[-1], 2)
+#         # last_200ma = round(df["200ma"].iloc[-1])
+#     # """--== hlines ==--"""
+#     if isinstance(hlines, dict):
+#         for k, v in hlines.items():
+#             if isempty(v):
+#                 continue
+#             hline_name = k
+#             hline = float(v)
+#             if hline != "":
+#                 if float(hline) > 0:
+#                     # dbug(len(df))
+#                     hline_col = []
+#                     for x in range(len(df)):
+#                         hline_col.append(hline)
+#                     df[hline_name] = hline_col
+#                     selections_l.append(hline_name)
+#     # """--== SEP_LINE ==--"""
+#     df = df.reset_index()  # inplace=True)
+#     if web_b:
+#         # """--== for browser display ==--"""
+#         fig = px.line(df, x=colnames[0], y=selections_l, title=title)
+#         # dbug("Doing fig.show()")
+#         fig.show()
+#     else:
+#         # dbug("Not a web request")
+#         if "date" in str(colnames[0]).lower() or "time" in str(colnames[0]).lower():
+#             if colnames[0] != df.index.name:
+#                 my_df = df.set_index(colnames[0])
+#             else:
+#                 my_df = df
+#         else:
+#             # dbug(df)
+#             my_df = df
+#         for col in colnames[1:]:  # cut out the date/time/x scale
+#             if col in selections_l:
+#                 my_df[col] = my_df[col].astype(float)
+#                 # dbug("attepted fix here")
+#         # """--==  fix dateseries on first column if it has time or date in the name ==--"""
+#         # dbug(f"colnames: [{colnames[0]}]")
+#         if has_substr(colnames[0].lower(), ["date", "time"]):
+#             # dbug(df[:2])
+#             # dbug(df.iloc[0][0])
+#             # dbug(colnames)
+#             if df.index.name == colnames[0]:
+#                 date_entry = df.first_valid_index()
+#             else:
+#                 date_entry = str(df.iloc[0][0])
+#             # dbug(date_entry)
+#             dtformat = get_dtime_format(date_entry)
+#             # dbug(dtformat)
+#             if dtformat != "%Y-%m-%d":
+#                 # df.iloc[:, 0] = pd.to_datetime(pd.Series(df.iloc[:, 0]), format=dtformat, errors='coerce')
+#                 my_df = pd.to_datetime(pd.Series(df.iloc[:, 0]), format=dtformat, errors='coerce')
+#         # """--== SEP_LINE ==--"""
+#         pri_min = df[selections_l[0]].min()
+#         pri_max = df[selections_l[0]].max()
+#         # """--== SEP_LINE ==--"""
+#         try:
+#             pri_max = round(float(pri_max))
+#             pri_min = round(float(pri_min), 2)
+#             footer += f"\nMin-Max: {pri_min}-{pri_max}"
+#         except Exception as Error:
+#             dbug(Error)
+#         # """--== SEP_LINE ==--"""
+#         # this section breaks ????
+#         grid = (6, 1)  # aka shape
+#         top_loc = (0, 0)
+#         bot_loc = (5, 0)
+#         # """--== SEP_LINE ==--"""
+#         top_plt = plt.subplot2grid(grid, top_loc, rowspan=5, colspan=1)  # THIS SEEMS PROBLEMATIC, NOT SURE WHY - if chromebook... reboot
+#         # dbug(selections_l)
+#         top_plt.plot(df[selections_l], label=selections_l)
+#         top_plt.legend(loc="upper right")
+#         top_plt.set_title(title)
+#         # """--== SEP_LINE ==--"""
+#         # dbug("Now adding title to plt")
+#         plt.title(title)
+#         # """--== SEP_LINE ==--"""
+#         if box_text != "":
+#             if isinstance(box_text, list):
+#                 box_text = "\n".join(box_text)
+#                 box_text = parse_codes(box_text, 'escaped')
+#             # properties
+#             props = dict(boxstyle='round', facecolor='wheat', alpha=1.0)
+#             top_plt.text(0.01, 0.97, box_text, transform=top_plt.transAxes, fontsize=10,
+#                 verticalalignment='top', bbox=props)
+#             top_plt.legend(loc='upper right')
+#         # """--== SEP_LINE ==--"""
+#         if subplot:
+#             bot_plt = plt.subplot2grid(grid, bot_loc, rowspan=1, colspan=1)
+#             bot_plt.fill_between(df.index, df[subplot], label=subplot, color="blue", facecolor='grey')
+#             bot_plt.legend(loc="upper right")
+#             # plt.subplots_adjust(hspace=1)  # make no diff???
+#         # """--== pull_back lines ==--"""
+#         if pb_lines:
+#             # indx_len = len(df.index)
+#             x_val = df.index[0]
+#             # """--== correction mrkt ==--"""
+#             try:
+#                 correction = round(0.9 * float(pri_max), 2)  # 10% pull back
+#             except Exception as Error:
+#                 correction = 0
+#                 dbug(Error)
+#             top_plt.axhline(y=correction, color='cyan', linestyle="--")
+#             if len(box_text) < 10:
+#                 top_plt.text(x_val, correction, "Correction[10%]", va='center', ha='left', backgroundcolor='w')
+#             # """--== bear mrkt ==--"""
+#             bear = 0.8 * pri_max  # 20% pull back
+#             top_plt.axhline(y=bear, color='cyan', linestyle="-.")
+#             if len(box_text) < 10:
+#                 top_plt.text(x_val, bear, "Bear[20%]", va='center', ha='left', backgroundcolor='w')
+#             # """--== superbear mrkt ==--"""
+#             superbear = 0.7 * pri_max  # 30% pull back
+#             top_plt.axhline(y=superbear, color='cyan', linestyle="-.")
+#             if len(box_text) < 10:
+#                 top_plt.text(x_val, superbear, "SuperBear[30%]", va='center', ha='left', backgroundcolor='w')
+#             # """--== ultrabear mrkt ==--"""
+#             uberbear = 0.6 * pri_max  # 40% pull back
+#             top_plt.axhline(y=uberbear, color='cyan', linestyle="-.")
+#             if len(box_text) < 10:
+#                 top_plt.text(x_val, uberbear, "UberBear[40%]", va='center', ha='left', backgroundcolor='w')
+#         # """--== SEP_LINE ==--"""
+#         footer = "\n\n" + footer + f" {dbug('here')} "
+#         plt.figtext(0.5, 0.01, footer, ha='center', fontsize=11)
+#         plt.gcf().set_size_inches(15, 5)
+#         if len(subplot) > 0:
+#             plt.gcf().set_size_inches(15, 6)
+#         # """--== save plot file ==--"""
+#         if savefile != "":
+#             # NOTE!!!! this has to be called BEFORE plt.show !!!! NOTE #
+#             # dbug(f"Saving file: {savefile}")
+#             plt.savefig(f"{savefile}")
+#         # """--== chromebook problem with display of plot ==--"""
+#         # dbug("Checking for chromebook...")
+#         if file_exists("/opt/google/cros-containers", type='dir'):
+#             # dbug("This is a chromebook... so plot_show will fail ... you might try 'sudo apt get python3-tk' ...")
+#             if askYN(f"This is a chromebook ... Do you want to open the graph file {savefile} with feh", "y", 'centered'):
+#                 cmd = "feh " + savefile
+#                 run_cmd(cmd)
+#         else:
+#             # dbug("Running plt.show()")
+#             plt.show()
+#     # dbug(f"Returning df: {df} as an lol")
+#     my_lol = cnvrt(df)
+#     if ask_b:
+#         askYN()
+#     return my_lol
+#     # ### EOB def quick_plot(data, *args, **kwargs): ### #
 
 
 # ##################
@@ -17751,7 +18308,7 @@ def chklst(chk_l, chkd_l=[], *args, **kwargs):
         # my_chkd_l = []
         # my_chkd_l = chklst(my_chk_l, my_chkd_l) # , 'select', 'centered', 'stats')
         # ### or ### #
-        from gtoolz import cls, chklst, cinput
+        from gtoolz import cls, chklst, cinput # noqa
         ans = []
         chk_l = ["one", "two", "three"]
         chkd_l = []
@@ -18263,6 +18820,6 @@ def main(args=""):  # ######
 
 
 if __name__ == "__main__":
-    args = docopt(handleOPTS.__doc__, version=SCRIPT + "\nversion: " + __version__)
+    args = docopt(handleOPTS.__doc__, version=SCRIPT + "\nversion: " + version)
     handleOPTS(args)
     main(args)
