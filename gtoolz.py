@@ -60,6 +60,7 @@ import re
 import shutil
 import subprocess
 import sys
+from pathlib import Path
 
 # import requests
 import threading
@@ -1880,6 +1881,7 @@ def dbug(msg, *args, depth=1, **kwargs):
                     handler.handle(record)
         # --- ask_b --- # 
         if ask_b:
+            sys.stdout.flush()
             ans = input("Continue? [Y/n/q]: ")
             if ans.lower() in ("n", "no", "q", "quit", "exit", "stop", "break"):
                 print("Exiting by user request...")
@@ -2477,290 +2479,482 @@ def isempty(my_var):  # , *args, **kwargs):
     # ### EOB def isempty(my_var):  # , *args, **kwargs): ### #
 
 
-# #######################################
+
 def gselect(selections, *args, **kwargs):
-    # ###################################
     """
-    purpose: menu type box for selecting by index, key, or value
-    required:
-    - selections: list | dictionary
-        - note/caution: if a simple list of lists with every row being equal to 2 in length... then attempts will be made to convert it to a simple dictionary
+    Menu box for selecting by key, index or label.
+
+    selections:
+        dict              {key: label}
+        action menu       {key: (label, function)}   returns the function
+        list of pairs     [[key, label], ...]
+        any other list    numbered 1, 2, 3...
+      Keys are always treated (and returned) as strings.
+
     options:
-        - prompt: str        # no need to include ": "
-        - rtrn: str='value'  # can be 'k|key' or 'v|val|value' or "i" | "int" <-- tells gselect 
-                               whether you want it to return a key or a value from a supplied list or dictionary or just user input (default)
-                             # if "i"|"int" is invoked then the value of the key will return as an integer (as opposed to a string)
-                This is an important option and allows control over what gets returned. See the Notes below.
-        - show: str="k"      # "k|key" or 'v|val|value' <-- tells gselect whether to display a list of keys or a list of values
-        - indx: bool         # whether to index (place a number before) each selection shown
-        - quit: bool=False   # <-- add "q)uit" to the prompt and will do a sys.exit() if ans in ("q","Q","exit")
-        - multi: bool        # <-- allows multiple selections and returns them as a list
-        - all: bool=False    # to allow the user to use "a" to select all multi-choices
-        - default|dflt='':   # allows you to /declare a default if enter is hit
-        - cols: int=1        # default is 1 column for displaying selections
-        - title: str=""
-        - footer: str=""
-        - color: str=""
-        - box_color: str=""
-        - sep: str          # default=" " but can be changed to whatever you want eg: sep="    "
-        - width: int|str=0  # if this is an integer it will provide the width in columns for the gselect. 
-                            # If it is a string it *must* have a "%" sign in it. The width will then become the percentage of the available screen columns 
-        - cols: int=1
-        - col_limit: int    # limits col length noth keys and values
-        - colnames: list    # Column names to use in the header
-        - timeout: int      # question will timeout after declared seconds with the default as the answer
-    returns: str | list  -- either key(s) or value(s) as a *string* <---IMPORTANT  or list (if multiple), your choice
-    Notes:
-        - to understand this function know first that everything is turned into a dictionary first. A list would become a dictionary with  the keys being 1,2,3...
-        while the original list would become the keys - this understanding will help with determining the rtrn and show options (key | val)
-        - a dictionary remains as keys and values
-        - with a simple list by default it will return the value in the list - if you want the menu number then use rtrn='k' option!!!
-    examples:
-    > tsts = [{1: "one", 2: "two", 3: "three"},["one", "two", "three"], {"file1": "path/to/file1", "file2": "path/to/file2"} ]
-    > for tst in tsts:
-    ...     ans = gselect(tst, rtrn="v")
-    ...     ans = gselect(tst, rtrn="k")
-    -----------
-    To run a function using gselect - write code similar to this:
-        selections = {"Clean up files": 'clean', "Copy file": 'copyfile'}
-        ans = gselect(selections, rtrn="v", quit=True)
-        globals()[ans]()  # this will run the function name returned .. eg: clean() or copyfile() obviously you can do a lot with this
+        prompt: str           no need to include ": "
+        rtrn: str="v"         "v" value (the function for an action menu),
+                              "k" key, "i" key as an int
+        indx: bool=False      number the rows 1, 2, 3... instead of showing keys
+        show: str="v"         with indx, show the "v" labels or the "k" keys
+        dflt|default: str     used when you just hit enter
+        quit: bool=False      add "q)uit" to the prompt
+        multi: bool=False     pick several, one at a time; enter or q finishes
+        all: bool=True        with multi, "a" selects everything
+        width: int|str=0      columns, or a percentage of the screen eg "50%"
+        cols, colnames, title, footer, color, box_color, sep, col_limit,
+        timeout, centered, shift, shadowed
+
+    returns:
+        the selection; a list if more than one was picked with multi.
+        "q", "exit" or "" if nothing was picked.
+        Input matching nothing is returned as typed, except for action menus,
+        which ask again.
+
+    example:
+        actions = {"1": ("Today's lesson", today), "q": ("Leave", leave)}
+        gselect(actions)()
     """
-    # """--== dbug ==--"""
-    # dbug(f"{called_from('v')} {args} {kwargs=}")
-    # dbug(selections)
-    # dbug(args)
-    # dbug(kwargs)
-    # """--== Config ==--"""
-    prompt = arg_val("prompt", args, kwargs, dflt="Please select")
-    centered_b = arg_val(["center", "centered"], args, kwargs, dflt=False)
-    # quiet_b = arg_val(["quiet", "silent"], args, kwargs, dflt=True)
-    shift = arg_val(["shift", "shft"], args, kwargs, dflt=0)  # only works with centered option
-    title = arg_val("title", args, kwargs, dflt=" Selections ")
-    footer = arg_val("footer", args, kwargs, dflt="")
-    default = arg_val(["dflt", "default"], args, kwargs, dflt="")
-    # dbug(default)
-    width = arg_val(["width", "w", "length", "len", "l"], args, kwargs, dflt=0)
-    box_color = arg_val(["box_color", "bxclr", "box_clr", "bx_clr"], args, kwargs, dflt="bold white on rgb(60,60,60)")
-    cols = arg_val(["cols", "columns"], args, kwargs, dflt=1)
-    # sep = kvarg_val(["sep"], kwargs, dflt=f" {vc} ")
-    color = arg_val(["color"], args, kwargs, dflt="white on rgb(20,20,30)")
-    quit = arg_val(["quit", "exit"], args, kwargs, dflt=False)
-    rtrn_type = arg_val(["rtrn"], args, kwargs, dflt="v")  # can be key|k or value|v|val or ''
-    show_type = arg_val(['show', 'show_type', 'shw', 'shw_type', 'display'], args, kwargs, dflt="v")
-    index_b = arg_val(["indx", "idx", "index", "indexes", 'number'], args, kwargs, dflt=False)
-    multi_b = arg_val(["choose", "choices", "multi", "multiple"], args, kwargs, dflt=False)
-    allow_all_b = arg_val(["all", "allow_all"], args, kwargs, dflt=True)  
-    colnames = arg_val(['colnames', 'col_names', 'columns'], args, kwargs, dflt=["Choice", "Name"])
-    sep = arg_val(["sep", "separation"], args, kwargs, dflt=" ")
-    col_limit = arg_val(["col_limit"], args, kwargs, dflt=0)
-    timeout = arg_val(['timeout', 'time'], args, kwargs, dflt=0)
-    shadowed_b = arg_val(['shadowed', 'shadow'], args, kwargs, dflt=False)
-    # """--== Validate ==--"""
-    if selections is None:
-        dbug(f"Please provide valid {selections=} {called_from('v')} returning")
-        return None
-    if len(selections) == 0:
-        dbug(f"Nothing to process ... {selections=} {called_from('v')}... returning")
-        return None
-    if isinstance(selections, str):
-        dbug(f"{selections=} can not be a string. They must be either a list or dictionay.. {called_from('v')} ...returning")
-        return None
-    # """--== Init ==--"""
-    dtype = data_type(selections)
-    submitted_selections = selections
-    selections_d = {}
-    orig_keys = []
-    orig_vals = []
-    # lines = []
-    keys = []
-    vals = []
-    # dict_submitted = False
-    # """--== Convert to dict... Type Mngmt ==--"""
-    # dbug(f"{submitted_selections=} {dtype=}")
-    if dtype in ('lol'):  # don't add 'los' to this list
-        # dbug(selections[:2], 'ask')
-        for row in selections:
-            selections_d[row[0]] = row[1]
-            orig_vals.append(row[1])
-            # dbug(f"{orig_vals=} {selections=}")
-    if dtype in ('dov'):
-        # dbug(f"dtype: {dtype} should be 'dov'... selections: {selections} show_type: {show_type}")
-        orig_keys = list(submitted_selections.keys())
-        orig_vals = list(submitted_selections.values())
-        # dbug(orig_vals)
-        if index_b:
-            if show_type == "v":
-                # dbug(show_type)
-                for indx, val in enumerate(orig_vals, start=1): 
-                    # dbug(f"indx: {indx}, val: {val}")
-                    selections_d[indx] = val
-            if show_type == "k":
-                for indx, key in enumerate(orig_keys, start=1): 
-                    selections_d[indx] = key
+    #--- local functions --- #
+    def _is_action_menu(selections):
+        """True for {key: (label, function), ...}"""
+        return isinstance(selections, dict) and all(
+            isinstance(v, (tuple, list)) and len(v) == 2 and callable(v[1])
+            for v in selections.values()
+        )
+
+    def _normalize(selections, index_b, show_type):
+        """
+        Turn any supported input into a list of (key, label, value, real_key) rows.
+        key:      str shown in the first column (what the user types)
+        label:    shown in the second column
+        value:    returned for rtrn="v"
+        real_key: returned (as a str) for rtrn="k"
+        """
+        if _is_action_menu(selections):
+            rows = [(k, label, func, k) for k, (label, func) in selections.items()]
+        elif isinstance(selections, dict):
+            rows = [(k, v, v, k) for k, v in selections.items()]
+        elif all(isinstance(r, (tuple, list)) and len(r) == 2 for r in selections):
+            rows = [(k, v, v, k) for k, v in selections]
         else:
-            selections_d = selections
-        # dbug(selections_d)
-        # dbug('ask')
-    # dbug(dtype)
-    if dtype in ('list', 'los', "lom", "block"):
-        orig_vals = submitted_selections
-        # show_type = "v"
-        index_b = True
-        for indx, item in enumerate(selections, start=1):
-            selections_d[indx] = item
-        # dbug(selections_d, 'ask')
-    # dbug(f"{selections_d=}  {dtype=} {called_from()}")
-    selections_d = cnvrt(selections, rtrn="dov")
-    # dbug(f"{selections_d=}  {dtype=} {called_from()}")
-    # dbug(selections_d)
-    # dbug(f"dtype: {dtype} {called_from()}")
-    # """--== Fixes ==--"""
-    keys = [str(key) for key in selections_d.keys()]
-    vals = [str(val) for val in selections_d.values()]
-    # """--== Process ==--"""
-    # """--== get width ==--"""
+            rows = [(n, item, item, n) for n, item in enumerate(selections, start=1)]
+
+        if index_b:
+            show_keys = str(show_type).lower().startswith("k")
+            rows = [(n, key if show_keys else label, value, key)
+                    for n, (key, label, value, _) in enumerate(rows, start=1)]
+
+        rows = [(str(key), label, value, str(real_key))
+                for key, label, value, real_key in rows]
+
+        if len({row[0] for row in rows}) != len(rows):
+            raise ValueError(f"duplicate keys once converted to strings: {selections}")
+        return rows
+
+    def _find_row(ans, rows):
+        """Match the answer against the keys first, then the labels."""
+        for column in (0, 1):
+            for row in rows:
+                if str(row[column]) == ans:
+                    return row
+        return None
+
+    def _result(row, rtrn_type):
+        """Pick what to hand back from a selected row."""
+        _, _, value, real_key = row
+        if rtrn_type in ("k", "key", "keys"):
+            return real_key
+        if rtrn_type in ("i", "int"):
+            return int(real_key) if real_key.isdecimal() else real_key
+        return value
+
+    def _build_prompt(prompt, quit_b, default, all_b):
+        prompt = prompt.rstrip().rstrip(":")
+        if quit_b:
+            prompt += " or q)uit"
+        if default != "":
+            prompt += f" default: [{default}] "
+        if all_b:
+            prompt += " OR a)ll"
+        return f"{prompt}: "
+
+    def opt(names, dflt):
+        return arg_val(names, args, kwargs, dflt=dflt)
+
+    # --== Config ==--
+    prompt = opt("prompt", "Please select")
+    title = opt("title", " Selections ")
+    footer = opt("footer", "")
+    default = opt(["dflt", "default"], "")
+    rtrn_type = str(opt("rtrn", "v")).lower()
+    show_type = opt(["show", "show_type", "shw", "shw_type", "display"], "v")
+    index_b = opt(["indx", "idx", "index", "indexes", "number"], False)
+    multi_b = opt(["choose", "choices", "multi", "multiple"], False)
+    allow_all_b = opt(["all", "allow_all"], True)
+    quit_b = opt(["quit", "exit"], False)
+    timeout = opt(["timeout", "time"], 0)
+    centered_b = opt(["center", "centered"], False)
+    shift = opt(["shift", "shft"], 0)  # only used when centered
+    color = opt("color", "white on rgb(20,20,30)")
+    width = opt(["width", "w", "length", "len", "l"], 0)
+    table_opts = {
+        "centered": centered_b,
+        "title": title,
+        "cols": opt(["cols", "columns"], 1),
+        "colnames": opt(["colnames", "col_names"], ["Choice", "Name"]),
+        "box_color": opt(["box_color", "bxclr", "box_clr", "bx_clr"],
+                         "bold white on rgb(60,60,60)"),
+        "sep": opt(["sep", "separation"], " "),
+        "col_limit": opt("col_limit", 0),
+        "shadowed": opt(["shadowed", "shadow"], False),
+    }
+
+    # --== Validate ==--
+    if not selections or isinstance(selections, str):
+        dbug(f"Need a non-empty list or dict, got {selections=} {called_from('v')}")
+        return None
+
+    # --== Init ==--
+    action_menu = _is_action_menu(selections)
+    rows = _normalize(selections, index_b, show_type)
+    menu = {key: label for key, label, _, _ in rows}
+
     if "%" in str(width):
-        scr_cols = get_columns()
-        width = width.replace("%", "")
-        width = int(scr_cols * (int(width)/100))
-    # dbug(width, 'xask')
-    # """--== determine prompt ==--"""
-    if quit:
-        prompt = prompt + " or q)uit"
-    if default != "":
-        prompt += f" default: [{default}] "
-    if prompt.endswith(":") or prompt.endswith(": "):
-        prompt = prompt.rstrip()
-        prompt = prompt.rstrip(":")
-    if allow_all_b and multi_b:
-        prompt += " OR a)ll" 
-    prompt += ": "
-    # """--== SEP_LINE ==--"""
-    # dbug(f"{multi_b=} {default=}", 'ask')
-    # dbug(lines)
-    selected_l = []
-    selected_ans_l = []
-    footer_l = []
-    ans = "none"
-    while ans not in ("q", "Q"):
-        # dbug(f"{ans=} {default=}")
+        width = get_columns() * int(width.replace("%", "")) // 100
+
+    all_b = multi_b and allow_all_b and "a" not in menu
+    prompt = _build_prompt(prompt, quit_b, default, all_b)
+    if multi_b and not footer:
+        footer = " Please add selections one at a time. "
+
+    if centered_b:
+        input_opts = {"center": True, "shift": shift, "quit": quit_b}
+    else:
+        input_opts = {"centered": False}
+
+    picked, typed = [], []
+
+    # --== Process ==--
+    while True:
+        gtable(menu, "prnt", "hdr", pivot=True, footer=footer, width=width,
+               col_colors=[""], **table_opts)
         if multi_b:
-            if footer == "":
-                footer = " Please add selections one at a time. "
-                # if allow_all_b:
-                    # footer += "Or a)ll"
-        # dbug(selections_d)
-        # dbug(shadowed_b)
-        # dbug(selections_d)
-        # dbug(f"{colnames=} {cols=} {width=} {sep=} {col_limit=}")
-        # dbug(selections_d, 'ask')
-        gtable(selections_d, 'prnt', 'hdr', centered=centered_b, pivot=True, colnames=colnames, cols=cols,
-               title=title, footer=footer, width=width, box_color=box_color, shadowed=shadowed_b, sep=sep,
-               col_limit=col_limit, col_colors=[""])
-        if multi_b:
-            # printit(f"Selected: {selected_l}", centered=centered_b, color=color)
-            printit(f"Selected: {selected_ans_l}{RESET}", centered=centered_b, color=color)
-        if centered_b:
-            ans = cinput(prompt, center=centered_b, shift=shift, quit=quit, dflt=default, timeout=timeout)
-        else:  # not centered
-            # ans = cinput(prompt, centered=False, timeout=timeout)
-            ans = cinput(prompt, centered=False, timeout=timeout, dflt=default)
-            # if str(ans) == "":
-                # ans = default
-        # dbug(f"{ans=} {default=}")
-        if str(ans).lower() == "a":
-            # dbug(f"{rtrn_type=}")
-            selected_ans_l = vals
-            if rtrn_type.lower() in ('k', 'keys', 'key'):
-                return keys
-            if rtrn_type.lower() in ('v', 'vals', 'values', 'val'):
-                return vals
-        if ans in ("q", "Q", "exit", ""):
-            # dbug(f"here now {ans=} {multi_b=} {default=} {ans=} {timeout=}", 'ask')
-            if multi_b and len(selected_l) > 0:
-                ans = selected_l
-            # dbug(f"{ans=}", 'ask')
-            print()  # reduce chance of misalignment of next screen print
-            return ans
-        if str(ans) in (""):
-            # dbug("here now")
-            if str(ans) == "":
-                ans = default
-        selected = ans
-        selected_ans_l.append(ans)
-        # dbug(f"{selected=} {ans=} {default=} {rtrn_type=} {keys} {vals=} {dtype=}", 'ask')
-        # orig_ans = ans
-        # dbug(f"{ans=} {rtrn_type=} {selected=} {multi_b=} {default=}", 'ask')
-        if rtrn_type.lower() in ('k', 'keys', 'key'):
-            # dbug(dtype)
-            # dbug(f"{dtype=} {ans=} {rtrn_type=} {keys=}")
-            if dtype in ('los', 'list'):
-                if ans in keys:  # if ans is in selection keys (might be index)
-                    # dbug(f"{selected=} {ans=} {default=} {rtrn_type=} {keys} {vals=}", 'ask')
-                    # selected = keys[int(ans) - 1]
-                    selected = keys[int(selected) - 1]
-                    # dbug(selected)
-            if dtype in ('dov', 'dict'):
-                # dbug(f"{selected=} {ans=} {default=} {rtrn_type=} {keys} {vals=}", 'ask')
-                if ans in keys:  # if ans is in selection keys (might be index)
-                    # dbug(ans)
-                    # selected = orig_keys[int(ans) - 1]
-                    selected_keys_indx = keys.index(ans)
-                    # selected = orig_keys[int(selected) - 1]
-                    selected = orig_keys[selected_keys_indx]
-                    # dbug(selected)
-                if ans in vals:  # if ans is in selection keys (might be index)
-                    selected_vals_indx = vals.index(ans)
-                    selected = orig_keys[selected_vals_indx]
-        else:  # rtrn_type is value (not keys)
-            # dbug(f"{rtrn_type=} {vals=} {ans=} {selected=} {keys=} {orig_vals=} {index_b=} {dtype=}")
-            if ans in keys and ans not in orig_vals:
-                # dbug(f"{rtrn_type=} {vals=} {ans=} {keys=} {orig_vals=} {index_b=}")
-                # if not isnumber(ans):
-                if not isnumber(selected):
-                    rtrn_type = "k"
-                # ans = keys.index(ans)
-                ans = keys.index(selected)
-                # dbug(f"{ans=} {selected=}")
-            # if ans in keys:  #  or index_b:  # if ans is in selection keys (might be index)
-            if selected in keys:  #  or index_b:  # if ans is in selection keys (might be index)
-                # dbug(f"{selected=} {orig_vals=} selected in keys={selected in keys:=}" )
-                if isnumber(selected):
-                    selected = orig_vals[int(selected) - 1]
-                else:
-                    # selected = orig_vals[vals.index(ans)]
-                    selected_key_indx = keys.index(selected)
-                    # selected = orig_vals[vals.index(selected)]
-                    selected = orig_vals[selected_key_indx]
-                # dbug(f"{selected=} {orig_vals=}")
-            else:
-                # dbug(f"{rtrn_type=} {ans=} {orig_vals=}")
-                if rtrn_type == "v":
-                    if isinstance(ans, int):
-                        if int(keys[0]) == 1:
-                            selected = orig_vals[int(ans) - 1]
-                        else:
-                            selected = orig_vals[int(ans)]
-            # dbug(f"{selected=} {rtrn_type=} {ans=}")
-        ans = str(ans)
-        footer_l.append(ans)
-        footer = f" Selected: {footer_l} "
-        # dbug(ans)
-        selected_l.append(selected)
+            printit(f"Selected: {typed}{RESET}", centered=centered_b, color=color)
+
+        ans = str(cinput(prompt, dflt=default, timeout=timeout, **input_opts))
+        ans = ans or str(default)
+
+        if all_b and ans.lower() == "a":
+            return [_result(row, rtrn_type) for row in rows]
+
+        row = _find_row(ans, rows)
+
+        # a real menu key wins over the quit words
+        if row is None and ans in ("q", "Q", "exit", ""):
+            print()  # reduces misalignment of the next screen print
+            if not picked:
+                return ans
+            break
+
+        if row is None and action_menu:
+            printit(f"No such choice: {ans}", centered=centered_b, color=color)
+            continue
+
+        picked.append(ans if row is None else _result(row, rtrn_type))
+        typed.append(ans)
         if not multi_b:
             break
-    # dbug(f"here now {multi_b=} {default=} {ans=} {selected=}", 'ask')
-    # """--== Returning ==--"""
-    selected = selected_l
-    if selected_l == []:
-        selected = ans 
-    if len(selected_l) == 1:
-        # dbug(selected_l)
-        selected = selected_l[0]
-    # dbug(f"Returning: {selected} {default=} {multi_b=}")
-    return selected
-    # ### EOB def gselect(selections, *args, **kwargs): ### #
+        footer = f" Selected: {typed} "
+
+    return picked[0] if len(picked) == 1 else picked
+    # ### EOB def gselect(...) ### #
+
+
+# # #######################################
+# def gselect(selections, *args, **kwargs):
+#     # ###################################
+#     """
+#     purpose: menu type box for selecting by index, key, or value
+#     required:
+#     - selections: list | dictionary
+#         - note/caution: if a simple list of lists with every row being equal to 2 in length... then attempts will be made to convert it to a simple dictionary
+#     options:
+#         - prompt: str        # no need to include ": "
+#         - rtrn: str='value'  # can be 'k|key' or 'v|val|value' or "i" | "int" <-- tells gselect 
+#                                whether you want it to return a key or a value from a supplied list or dictionary or just user input (default)
+#                              # if "i"|"int" is invoked then the value of the key will return as an integer (as opposed to a string)
+#                 This is an important option and allows control over what gets returned. See the Notes below.
+#         - show: str="k"      # "k|key" or 'v|val|value' <-- tells gselect whether to display a list of keys or a list of values
+#         - indx: bool         # whether to index (place a number before) each selection shown
+#         - quit: bool=False   # <-- add "q)uit" to the prompt and will do a sys.exit() if ans in ("q","Q","exit")
+#         - multi: bool        # <-- allows multiple selections and returns them as a list
+#         - all: bool=False    # to allow the user to use "a" to select all multi-choices
+#         - default|dflt='':   # allows you to /declare a default if enter is hit
+#         - cols: int=1        # default is 1 column for displaying selections
+#         - title: str=""
+#         - footer: str=""
+#         - color: str=""
+#         - box_color: str=""
+#         - sep: str          # default=" " but can be changed to whatever you want eg: sep="    "
+#         - width: int|str=0  # if this is an integer it will provide the width in columns for the gselect. 
+#                             # If it is a string it *must* have a "%" sign in it. The width will then become the percentage of the available screen columns 
+#         - cols: int=1
+#         - col_limit: int    # limits col length noth keys and values
+#         - colnames: list    # Column names to use in the header
+#         - timeout: int      # question will timeout after declared seconds with the default as the answer
+#     returns: str | list  -- either key(s) or value(s) as a *string* <---IMPORTANT  or list (if multiple), your choice
+#     Notes:
+#         - to understand this function know first that everything is turned into a dictionary first. A list would become a dictionary with  the keys being 1,2,3...
+#         while the original list would become the keys - this understanding will help with determining the rtrn and show options (key | val)
+#         - a dictionary remains as keys and values
+#         - with a simple list by default it will return the value in the list - if you want the menu number then use rtrn='k' option!!!
+#     examples:
+#     > tsts = [{1: "one", 2: "two", 3: "three"},["one", "two", "three"], {"file1": "path/to/file1", "file2": "path/to/file2"} ]
+#     > for tst in tsts:
+#     ...     ans = gselect(tst, rtrn="v")
+#     ...     ans = gselect(tst, rtrn="k")
+#     -----------
+#     To run a function using gselect - write code similar to this:
+#         selections = {"Clean up files": 'clean', "Copy file": 'copyfile'}
+#         ans = gselect(selections, rtrn="v", quit=True)
+#         globals()[ans]()  # this will run the function name returned .. eg: clean() or copyfile() obviously you can do a lot with this
+#     """
+#     # """--== dbug ==--"""
+#     # dbug(f"{called_from('v')} {args} {kwargs=}")
+#     # dbug(selections)
+#     # dbug(args)
+#     # dbug(kwargs)
+#     # """--== Config ==--"""
+#     prompt = arg_val("prompt", args, kwargs, dflt="Please select")
+#     centered_b = arg_val(["center", "centered"], args, kwargs, dflt=False)
+#     # quiet_b = arg_val(["quiet", "silent"], args, kwargs, dflt=True)
+#     shift = arg_val(["shift", "shft"], args, kwargs, dflt=0)  # only works with centered option
+#     title = arg_val("title", args, kwargs, dflt=" Selections ")
+#     footer = arg_val("footer", args, kwargs, dflt="")
+#     default = arg_val(["dflt", "default"], args, kwargs, dflt="")
+#     # dbug(default)
+#     width = arg_val(["width", "w", "length", "len", "l"], args, kwargs, dflt=0)
+#     box_color = arg_val(["box_color", "bxclr", "box_clr", "bx_clr"], args, kwargs, dflt="bold white on rgb(60,60,60)")
+#     cols = arg_val(["cols", "columns"], args, kwargs, dflt=1)
+#     # sep = kvarg_val(["sep"], kwargs, dflt=f" {vc} ")
+#     color = arg_val(["color"], args, kwargs, dflt="white on rgb(20,20,30)")
+#     quit = arg_val(["quit", "exit"], args, kwargs, dflt=False)
+#     rtrn_type = arg_val(["rtrn"], args, kwargs, dflt="v")  # can be key|k or value|v|val or ''
+#     show_type = arg_val(['show', 'show_type', 'shw', 'shw_type', 'display'], args, kwargs, dflt="v")
+#     index_b = arg_val(["indx", "idx", "index", "indexes", 'number'], args, kwargs, dflt=False)
+#     multi_b = arg_val(["choose", "choices", "multi", "multiple"], args, kwargs, dflt=False)
+#     allow_all_b = arg_val(["all", "allow_all"], args, kwargs, dflt=True)  
+#     colnames = arg_val(['colnames', 'col_names', 'columns'], args, kwargs, dflt=["Choice", "Name"])
+#     sep = arg_val(["sep", "separation"], args, kwargs, dflt=" ")
+#     col_limit = arg_val(["col_limit"], args, kwargs, dflt=0)
+#     timeout = arg_val(['timeout', 'time'], args, kwargs, dflt=0)
+#     shadowed_b = arg_val(['shadowed', 'shadow'], args, kwargs, dflt=False)
+#     # """--== Validate ==--"""
+#     if selections is None:
+#         dbug(f"Please provide valid {selections=} {called_from('v')} returning")
+#         return None
+#     if len(selections) == 0:
+#         dbug(f"Nothing to process ... {selections=} {called_from('v')}... returning")
+#         return None
+#     if isinstance(selections, str):
+#         dbug(f"{selections=} can not be a string. They must be either a list or dictionay.. {called_from('v')} ...returning")
+#         return None
+#     # """--== Init ==--"""
+#     dtype = data_type(selections)
+#     submitted_selections = selections
+#     selections_d = {}
+#     orig_keys = []
+#     orig_vals = []
+#     # lines = []
+#     keys = []
+#     vals = []
+#     # dict_submitted = False
+#     # """--== Convert to dict... Type Mngmt ==--"""
+#     # dbug(f"{submitted_selections=} {dtype=}")
+#     if dtype in ('lol'):  # don't add 'los' to this list
+#         # dbug(selections[:2], 'ask')
+#         for row in selections:
+#             selections_d[row[0]] = row[1]
+#             orig_vals.append(row[1])
+#             # dbug(f"{orig_vals=} {selections=}")
+#     if dtype in ('dov'):
+#         # dbug(f"dtype: {dtype} should be 'dov'... selections: {selections} show_type: {show_type}")
+#         orig_keys = list(submitted_selections.keys())
+#         orig_vals = list(submitted_selections.values())
+#         # dbug(orig_vals)
+#         if index_b:
+#             if show_type == "v":
+#                 # dbug(show_type)
+#                 for indx, val in enumerate(orig_vals, start=1): 
+#                     # dbug(f"indx: {indx}, val: {val}")
+#                     selections_d[indx] = val
+#             if show_type == "k":
+#                 for indx, key in enumerate(orig_keys, start=1): 
+#                     selections_d[indx] = key
+#         else:
+#             selections_d = selections
+#         # dbug(selections_d)
+#         # dbug('ask')
+#     # dbug(dtype)
+#     if dtype in ('list', 'los', "lom", "block"):
+#         orig_vals = submitted_selections
+#         # show_type = "v"
+#         index_b = True
+#         for indx, item in enumerate(selections, start=1):
+#             selections_d[indx] = item
+#         # dbug(selections_d, 'ask')
+#     # dbug(f"{selections_d=}  {dtype=} {called_from()}")
+#     selections_d = cnvrt(selections, rtrn="dov")
+#     # dbug(f"{selections_d=}  {dtype=} {called_from()}")
+#     # dbug(selections_d)
+#     # dbug(f"dtype: {dtype} {called_from()}")
+#     # """--== Fixes ==--"""
+#     keys = [str(key) for key in selections_d.keys()]
+#     vals = [str(val) for val in selections_d.values()]
+#     # """--== Process ==--"""
+#     # """--== get width ==--"""
+#     if "%" in str(width):
+#         scr_cols = get_columns()
+#         width = width.replace("%", "")
+#         width = int(scr_cols * (int(width)/100))
+#     # dbug(width, 'xask')
+#     # """--== determine prompt ==--"""
+#     if quit:
+#         prompt = prompt + " or q)uit"
+#     if default != "":
+#         prompt += f" default: [{default}] "
+#     if prompt.endswith(":") or prompt.endswith(": "):
+#         prompt = prompt.rstrip()
+#         prompt = prompt.rstrip(":")
+#     if allow_all_b and multi_b:
+#         prompt += " OR a)ll" 
+#     prompt += ": "
+#     # """--== SEP_LINE ==--"""
+#     # dbug(f"{multi_b=} {default=}", 'ask')
+#     # dbug(lines)
+#     selected_l = []
+#     selected_ans_l = []
+#     footer_l = []
+#     ans = "none"
+#     while ans not in ("q", "Q"):
+#         # dbug(f"{ans=} {default=}")
+#         if multi_b:
+#             if footer == "":
+#                 footer = " Please add selections one at a time. "
+#                 # if allow_all_b:
+#                     # footer += "Or a)ll"
+#         # dbug(selections_d)
+#         # dbug(shadowed_b)
+#         # dbug(selections_d)
+#         # dbug(f"{colnames=} {cols=} {width=} {sep=} {col_limit=}")
+#         # dbug(selections_d, 'ask')
+#         gtable(selections_d, 'prnt', 'hdr', centered=centered_b, pivot=True, colnames=colnames, cols=cols,
+#                title=title, footer=footer, width=width, box_color=box_color, shadowed=shadowed_b, sep=sep,
+#                col_limit=col_limit, col_colors=[""])
+#         if multi_b:
+#             # printit(f"Selected: {selected_l}", centered=centered_b, color=color)
+#             printit(f"Selected: {selected_ans_l}{RESET}", centered=centered_b, color=color)
+#         if centered_b:
+#             ans = cinput(prompt, center=centered_b, shift=shift, quit=quit, dflt=default, timeout=timeout)
+#         else:  # not centered
+#             # ans = cinput(prompt, centered=False, timeout=timeout)
+#             ans = cinput(prompt, centered=False, timeout=timeout, dflt=default)
+#             # if str(ans) == "":
+#                 # ans = default
+#         # dbug(f"{ans=} {default=}")
+#         if str(ans).lower() == "a":
+#             # dbug(f"{rtrn_type=}")
+#             selected_ans_l = vals
+#             if rtrn_type.lower() in ('k', 'keys', 'key'):
+#                 return keys
+#             if rtrn_type.lower() in ('v', 'vals', 'values', 'val'):
+#                 return vals
+#         if ans in ("q", "Q", "exit", ""):
+#             # dbug(f"here now {ans=} {multi_b=} {default=} {ans=} {timeout=}", 'ask')
+#             if multi_b and len(selected_l) > 0:
+#                 ans = selected_l
+#             # dbug(f"{ans=}", 'ask')
+#             print()  # reduce chance of misalignment of next screen print
+#             return ans
+#         if str(ans) in (""):
+#             # dbug("here now")
+#             if str(ans) == "":
+#                 ans = default
+#         selected = ans
+#         selected_ans_l.append(ans)
+#         # dbug(f"{selected=} {ans=} {default=} {rtrn_type=} {keys} {vals=} {dtype=}", 'ask')
+#         # orig_ans = ans
+#         # dbug(f"{ans=} {rtrn_type=} {selected=} {multi_b=} {default=}", 'ask')
+#         if rtrn_type.lower() in ('k', 'keys', 'key'):
+#             # dbug(dtype)
+#             # dbug(f"{dtype=} {ans=} {rtrn_type=} {keys=}")
+#             if dtype in ('los', 'list'):
+#                 if ans in keys:  # if ans is in selection keys (might be index)
+#                     # dbug(f"{selected=} {ans=} {default=} {rtrn_type=} {keys} {vals=}", 'ask')
+#                     # selected = keys[int(ans) - 1]
+#                     selected = keys[int(selected) - 1]
+#                     # dbug(selected)
+#             if dtype in ('dov', 'dict'):
+#                 # dbug(f"{selected=} {ans=} {default=} {rtrn_type=} {keys} {vals=}", 'ask')
+#                 if ans in keys:  # if ans is in selection keys (might be index)
+#                     # dbug(ans)
+#                     # selected = orig_keys[int(ans) - 1]
+#                     selected_keys_indx = keys.index(ans)
+#                     # selected = orig_keys[int(selected) - 1]
+#                     selected = orig_keys[selected_keys_indx]
+#                     # dbug(selected)
+#                 if ans in vals:  # if ans is in selection keys (might be index)
+#                     selected_vals_indx = vals.index(ans)
+#                     selected = orig_keys[selected_vals_indx]
+#         else:  # rtrn_type is value (not keys)
+#             # dbug(f"{rtrn_type=} {vals=} {ans=} {selected=} {keys=} {orig_vals=} {index_b=} {dtype=}")
+#             if ans in keys and ans not in orig_vals:
+#                 # dbug(f"{rtrn_type=} {vals=} {ans=} {keys=} {orig_vals=} {index_b=}")
+#                 # if not isnumber(ans):
+#                 if not isnumber(selected):
+#                     rtrn_type = "k"
+#                 # ans = keys.index(ans)
+#                 ans = keys.index(selected)
+#                 # dbug(f"{ans=} {selected=}")
+#             # if ans in keys:  #  or index_b:  # if ans is in selection keys (might be index)
+#             if selected in keys:  #  or index_b:  # if ans is in selection keys (might be index)
+#                 # dbug(f"{selected=} {orig_vals=} selected in keys={selected in keys:=}" )
+#                 if isnumber(selected):
+#                     selected = orig_vals[int(selected) - 1]
+#                 else:
+#                     # selected = orig_vals[vals.index(ans)]
+#                     selected_key_indx = keys.index(selected)
+#                     # selected = orig_vals[vals.index(selected)]
+#                     selected = orig_vals[selected_key_indx]
+#                 # dbug(f"{selected=} {orig_vals=}")
+#             else:
+#                 # dbug(f"{rtrn_type=} {ans=} {orig_vals=}")
+#                 if rtrn_type == "v":
+#                     if isinstance(ans, int):
+#                         if int(keys[0]) == 1:
+#                             selected = orig_vals[int(ans) - 1]
+#                         else:
+#                             selected = orig_vals[int(ans)]
+#             # dbug(f"{selected=} {rtrn_type=} {ans=}")
+#         ans = str(ans)
+#         footer_l.append(ans)
+#         footer = f" Selected: {footer_l} "
+#         # dbug(ans)
+#         selected_l.append(selected)
+#         if not multi_b:
+#             break
+#     # dbug(f"here now {multi_b=} {default=} {ans=} {selected=}", 'ask')
+#     # """--== Returning ==--"""
+#     selected = selected_l
+#     if selected_l == []:
+#         selected = ans 
+#     if len(selected_l) == 1:
+#         # dbug(selected_l)
+#         selected = selected_l[0]
+#     # dbug(f"Returning: {selected} {default=} {multi_b=}")
+#     return selected
+#     # ### EOB def gselect(selections, *args, **kwargs): ### #
 
 
 # #########################################
@@ -4932,7 +5126,7 @@ def ireplace(s, indices=[], char="|"):
 
 
 # ########################################
-def matched_lines(filename, pattern, upto=1):
+def matched_lines(filename, pattern="xxx", upto=1, *args, **kwargs ):
     # ####################################
     """
     purpose: return: just the first matched line(s) from a filename using pattern
@@ -4947,6 +5141,10 @@ def matched_lines(filename, pattern, upto=1):
     # dbug(f"{funcname()} called_from: {called_from()}")
     # dbug(filename)
     # dbug(pattern)
+    # -----== Config ==----- #
+    prnt = arg_val(["prnt"], args, kwargs, dflt=False)
+    upto = arg_val(["upto"], args, kwargs, dflt=upto)
+    pattern = arg_val(["pattern", "pat"], args, kwargs, dflt=pattern)
     # """--== SEP_LINE ==--"""
     if isinstance(filename, list):
         lines = filename
@@ -4969,11 +5167,12 @@ def matched_lines(filename, pattern, upto=1):
         if r:
             # dbug(f"pattern: {pattern} hit on line: line: {line}")
             matched_l.append(line.rstrip("\n"))
-            if len(matched_l) >= upto:
+            if len(matched_l) >= int(upto):
                 # dbug(f"returning matched_l[:3]: {matched_l[:3]}")
                 return matched_l
         # line_n += 1
-    # dbug(f"returning matched_l[:3]: {matched_l[:3]}")
+    if prnt:
+        dbug(f"returning matched_l[:3]: {matched_l[:3]}", 'prnt')
     return matched_l
     # ### EOB def matched_lines(filename, pattern, upto=1): ### #
 
@@ -5249,6 +5448,7 @@ def gcolumnize(msg_l="", *args, **kwargs):
     box_color = arg_val(['box_color', 'box_clr', 'border_color', 'border_style', 'bxclr', 'boxclr'], args, kwargs, dflt="")
     color = arg_val(["color", "clr", "txt_clr"], args, kwargs, dflt="")
     centered_b = arg_val(['center', 'centered', 'cntr', 'cntrd'], args, kwargs, dflt=False)
+    # dbug(centered_b, 'ask')
     title = arg_val(['title'], args,  kwargs, dflt="")
     footer = arg_val(['footer'], args, kwargs, dflt="")
     width = arg_val(["width", "length"], args,  kwargs, dflt=0)
@@ -5392,6 +5592,7 @@ def gcolumnize(msg_l="", *args, **kwargs):
         dbug(f"Shall we continue?... {len(lines)=} {called_from('v')}...", 'ask')
     return lines
     # ### EOB def gcolumnize(msg_l="", *args, **kwargs): ### #
+
 
 # # ########################################################
 # def gcolumnize(msg_l="", *args, **kwargs):
@@ -6014,6 +6215,8 @@ def printit(msg, *args, **kwargs):
         return None
     if isinstance(msg, list):
         msgs = msg
+    if isinstance(msg, (tuple, set)):
+        msgs = list(msg)
     if isinstance(msg, float) or isinstance(msg, int):
         msg = str(msg)
     # dbug(type(msg))
@@ -7033,21 +7236,11 @@ def parse_codes(msg, rtrn_type='dict', *args, **kwargs):
     if rtrn_type in ('list', 'lst', 'l'):
         rtrn = codes_l
     if rtrn_type in ('string', 'str', 'joined', 'stripped', 'nocode', 'escaped', 'escape'):
-        rtrn = "".join(elems_l)
+        rtrn = "".join(s for s in elems_l if s)
     if rtrn_type in ('nclen', 'len', 'length'):
-        rtrn = disp_width("".join(elems_l))
-    # if rtrn_type in ('nclen', 'len', 'length'):
-    #     rtrn = len("".join(elems_l))
-    #     # final fix for unicode chars
-    #     has_special_chars = any(contains_emoji(elem) for elem in elems_l)
-    #     if has_special_chars:
-    #         try:
-    #             import wcwidth
-    #             rtrn = wcwidth.wcswidth("".join(elems_l))
-    #         except Exception as Error:
-    #             dbug(f"Please consider installing module wcwidth {Error=}")
-    #     # dbug(type(rtrn))
-    # ddbug(f"{rtrn_type=}")
+        plain = "".join(s for s in elems_l if s)
+        w = disp_width(plain)
+        rtrn = len(plain) if (w is None or w < 0) else w
     # """--== return ==--""" #
     # dbug(f"{rtrn_type=} {rtrn=} {repr(msg)=}" )
     return rtrn
@@ -7492,7 +7685,7 @@ def boxed(msgs="", *args, **kwargs):
     my_txt_center = 0
     txt_center = kvarg_val(["txt_center", "text_center", 'center_txt', 'centered_txt', 'cntr_txt', 'txt_cntr', 'txtcntrd', 'txt_cntrd'], kwargs, dflt=my_txt_center)
     # dbug(txt_center)
-    strip_b = arg_val(['strip'], args, kwargs, dflt=True, opposites=['nostrip', 'no_strip'])
+    strip_b = arg_val(['strip', 'strip_b'], args, kwargs, dflt=True, opposites=['nostrip', 'no_strip'])
     # no_strip = arg_val(["nostrip", "no_strip"], args, kwargs, opposites=["strip"], dflt=False)  # default is to strip, used by {box_num=}gtable when centering columns
     txt_right = kvarg_val(["txt_right", "text_right", 'right_txt', 'rght_txt'], kwargs, dflt=0)
     # dbug(txt_right)
@@ -8565,6 +8758,7 @@ def cnvrt(data, *args, **kwargs):
     delimiter = kvarg_val(["delim", "delimiter"], kwargs, dflt=",")
     # fix_b = arg_val("fix", args, kwargs, dflt=False)
     fix_b = arg_val("fix", args, kwargs, dflt=True)
+    centered_b = arg_val(["centered_b", "center","centered"], args, kwargs, dflt=False)
     blanks = kvarg_val(["blank", "blanks"], kwargs, dflt=" ")
     index_b = arg_val(["indx", 'index', "indexes"], args, kwargs, dflt=False)
     purify_b = arg_val(["purify", "purify_b", "decomment"], args, kwargs, dflt=True)
@@ -8578,7 +8772,7 @@ def cnvrt(data, *args, **kwargs):
     # dbug(sortby)
     col_limit = kvarg_val(["col_limit", 'col_size', 'col_max', "collimit", "colmax"], kwargs, dflt=0)
     wrap_b = arg_val(['wrap', 'wrapit'], args, kwargs, dflt=False)
-    strip_b = arg_val(['wrap', 'wrapit'], args, kwargs, dflt=False)
+    strip_b = arg_val(['strip', 'strip_b'], args, kwargs, dflt=False)
     # dbug(wrap_b)
     ci_b = arg_val(["case_insensitive", "ci", "ignore_case", "ic", "ci_b"], args, kwargs, dflt=False)
     pivot_b = arg_val(['pivot', 'pivot_b', 'invert', 'transpose'], args, kwargs, dflt=False)
@@ -8962,17 +9156,11 @@ def cnvrt(data, *args, **kwargs):
                 new_row = []
                 for col_num, elem in enumerate(row):
                     orig_elem = elem
-                    # prefix = suffix = ""
-                    # codes_l = split_codes(elem)
+                    # dbug(f"{col_num=} {elem=}", 'prnt' )
                     codes_l = parse_codes(elem, 'list')
-                    # dbug(f"{codes_l=} {my_codes_l=}", 'ask')
                     prefix = codes_l[0]
                     suffix = codes_l[-1]
-                    # dbug(repr(prefix))
-                    # elem = escaped(elem)
                     elem = parse_codes(elem, 'escaped')
-                    # dbug(elem)
-                    # dbug(repr(suffix))
                     # dbug(f"chkg colnames[col_num]: {colnames[col_num]} in human: {human} elem: {elem}")
                     if isnumber(elem, 'human'):  # whether it is human readable or not
                         # dbug(f"human:{human} elem:{elem}", 'ask')
@@ -8985,34 +9173,50 @@ def cnvrt(data, *args, **kwargs):
                             my_rnd = rnd
                         if isinstance(neg, bool) and neg:
                             my_neg = neg
-                        # dbug(neg)
-                        # dbug(type(neg))
-                        if isinstance(human, list) or isinstance(neg, list) or not isempty(rnd_l):
-                            # dbug(f"{col_num=} {colnames=} {human=} {neg=}")
+                        # Guard: only access colnames/orig_colnames if col_num is within range
+                        # dbug(f"{row=}", 'prnt')
+                        if col_num < len(colnames) and col_num < len(orig_colnames):
                             if len(colnames) == len(orig_colnames):
-                                # dbug("we are here")
+                                # dbug(f"we are here {len(colnames)=} {col_num=} {colnames=} {len(row)=} {row[-1]=}", 'prnt')
                                 if isinstance(human, list):
-                                    # dbug(f"chkg colnames[{col_num}]: {colnames[col_num]} in human: {human}")
                                     if colnames[col_num] in human:
-                                        # dbug(f"human: {human} colnames[{col_num}]: {colnames[col_num]}")
                                         my_human = True
                             if isinstance(human, list) and (orig_colnames[col_num] in human or colnames[col_num] in human):
                                 my_human = True
-                                # dbug(my_human, 'ask')
                             if isinstance(neg, list) and (orig_colnames[col_num] in neg or colnames[col_num] in neg):
-                                # dbug(f"{neg=} {col_num=} {colnames[col_num]=}")
                                 my_neg = True
-                                # dbug(my_neg)
                             if orig_colnames[col_num] in rnd_l:
-                                my_rnd = rnd[orig_colnames[col_num]]  # get the val
-                        # dbug(f"elem: {elem} my_human: {my_human} my_rnd: {my_rnd}  my_neg: {my_neg} {human=} {neg=}")
-                        elem = cond_num(elem, human=my_human, rnd=my_rnd, neg=my_neg)
-                        # dbug(elem)
+                                my_rnd = rnd[orig_colnames[col_num]]
+                        else:
+                            # Fallback / debug warning if the row has more columns than headers
+                            dbug(f"Warning: col_num {col_num} out of bounds for colnames of length {len(colnames)}\n{row}\n{colnames=}", 'prnt')
+                            continue
+                        # if isinstance(human, list) or isinstance(neg, list) or not isempty(rnd_l):
+                        #     dbug(f"{col_num=} {colnames=} {human=} {neg=} {row=}", 'prnt')
+                        #     if len(colnames) == len(orig_colnames):
+                        #         dbug(f"we are here {len(colnames)=} {col_num=} {colnames=} {len(row)=} {row[-1]=}", 'prnt')
+                        #         if isinstance(human, list):
+                        #             # dbug(f"chkg colnames[{col_num}]: {colnames[col_num]} in human: {human}")
+                        #             if colnames[col_num] in human:
+                        #                 # dbug(f"human: {human} colnames[{col_num}]: {colnames[col_num]}")
+                        #                 my_human = True
+                        #     if isinstance(human, list) and (orig_colnames[col_num] in human or colnames[col_num] in human):
+                        #         my_human = True
+                        #         # dbug(my_human, 'ask')
+                        #     if isinstance(neg, list) and (orig_colnames[col_num] in neg or colnames[col_num] in neg):
+                        #         # dbug(f"{neg=} {col_num=} {colnames[col_num]=}")
+                        #         my_neg = True
+                        #         # dbug(my_neg)
+                        #     if orig_colnames[col_num] in rnd_l:
+                        #         my_rnd = rnd[orig_colnames[col_num]]  # get the val
+                        # # dbug(f"elem: {elem} my_human: {my_human} my_rnd: {my_rnd}  my_neg: {my_neg} {human=} {neg=}")
+                        # elem = cond_num(elem, human=my_human, rnd=my_rnd, neg=my_neg)
+                        # # dbug(elem)
                     elem = prefix + str(elem) + suffix  # put the color codes back
                     if not isnumber(elem) and len(codes_l) > 2:  # more the a prefix and a suffix ie embedded ansi codes
                         # dbug(f"{orig_elem=} this is so embedded color codes are retained - like with pbar elems")
                         elem = orig_elem
-                    row[col_num] = elem
+                    # row[col_num] = elem
                     new_row.append(elem)
                 new_lol.append(new_row)
             lol = new_lol
@@ -9146,7 +9350,7 @@ def cnvrt(data, *args, **kwargs):
             if len(new_lol) == 0:
                 # dbug(colnames)
                 # dbug(filterby)
-                dbug(f"No matching records found using pattern: {filterby_pattern} on column: {filterby_col} new_lol[:3] {new_lol[:3]} called_from: {called_from()} ...returning...", centered=centered)
+                dbug(f"No matching records found using pattern: {filterby_pattern} on column: {filterby_col} new_lol[:3] {new_lol[:3]} called_from: {called_from()} ...returning...", centered=centered_b, prnt=True)
                 return None
             new_lol.insert(0, lol[0])
             lol = new_lol
@@ -9214,7 +9418,7 @@ def cnvrt(data, *args, **kwargs):
             if len(new_lol) == 0:
                 # dbug(colnames)
                 # dbug(filterout)
-                dbug(f"No matching records found using pattern: {filterout_pattern} on column: {filterout_col} new_lol[:3] {new_lol[:3]} called_from: {called_from()} ...returning...", centered=centered)
+                dbug(f"No matching records found using pattern: {filterout_pattern} on column: {filterout_col} new_lol[:3] {new_lol[:3]} called_from: {called_from()} ...returning...", centered=centered_b, prnt=True)
                 return None
             new_lol.insert(0, lol[0])
             lol = new_lol
@@ -9438,7 +9642,7 @@ def cnvrt(data, *args, **kwargs):
                         # dbug(f"elem: {elem} my_human: {my_human} my_rnd: {my_rnd}  my_neg: {my_neg}")
                         elem = cond_num(elem, human=my_human, rnd=my_rnd, neg=my_neg)
                         # dbug(elem)
-                    row[col_num] = elem
+                    # row[col_num] = elem
                     new_row.append(elem)
                 new_lol.append(new_row)
             lol = new_lol
@@ -10429,16 +10633,22 @@ def gtable(lol, *args, **kwargs):
             if isinstance(my_elem, list):
                 # dbug("for measuring length purposes only", 'ask')
                 if len(my_elem) > 1:
-                    max_row_lines[row_num - 1] = len(elem)  # sets the max_row_lines number to len of my_elem list - makes it multi_line
-                    my_elem = max(my_elem, key=lambda item: parse_codes(my_elem, 'nclen'))  # this makes my_elem the longest str in the list
-                    # dbug(my_elem)
+                    max_row_lines[row_num] = len(elem)
+                    my_elem = max(my_elem, key=lambda item: parse_codes(item, 'nclen'))
                     my_elem_len = parse_codes(my_elem, 'nclen')
-                    # dbug(my_elem_len)
-                    # if nclen(my_elem) > max_elem_lens[col_num]:
                     if my_elem_len > max_elem_lens[col_num]:
-                        # max_elem_lens[col_num] = nclen(my_elem) + 2  # adding some padding
-                        max_elem_lens[col_num] = my_elem_len + 2  # adding some padding
-                        # dbug(f"just set max_elem_lens[col_num] + 2 (padding) = {max_elem_lens[col_num]}")
+                        max_elem_lens[col_num] = my_elem_len + 2
+                # if len(my_elem) > 1:
+                #     max_row_lines[row_num - 1] = len(elem)  # sets the max_row_lines number to len of my_elem list - makes it multi_line
+                #     my_elem = max(my_elem, key=lambda item: parse_codes(my_elem, 'nclen'))  # this makes my_elem the longest str in the list
+                #     # dbug(my_elem)
+                #     my_elem_len = parse_codes(my_elem, 'nclen')
+                #     # dbug(my_elem_len)
+                #     # if nclen(my_elem) > max_elem_lens[col_num]:
+                #     if my_elem_len > max_elem_lens[col_num]:
+                #         # max_elem_lens[col_num] = nclen(my_elem) + 2  # adding some padding
+                #         max_elem_lens[col_num] = my_elem_len + 2  # adding some padding
+                #         # dbug(f"just set max_elem_lens[col_num] + 2 (padding) = {max_elem_lens[col_num]}")
             # now set max_elem_lens[col_num] for each elem
             # dbug(f"max_elem_lens[{col_num}]: {max_elem_lens[col_num]} nclen(str(my_elem)): {nclen(str(my_elem))}")
             # dbug(f"col_num: {col_num} len(lol[0]: {len(lol[0])})")
@@ -10481,10 +10691,12 @@ def gtable(lol, *args, **kwargs):
         # """--== is this a multi_line row, if so then make it multi_line ==--"""
         # TODO isnt this done by cnvrt now? 202240919
         # dbug(f"This might be a multi_line row: {row}")
-        if max_row_lines[row_num - 1] > 1:
+        if max_row_lines[row_num] > 1:  # watch_gwm
+            # if max_row_lines[row_num - 1] > 1:
             # dbug(f"this is a multi_line row... row_num: {row_num} row: {row}")
             elem_line_num = 0  # init
-            for add_row_num in range(max_row_lines[row_num - 1]):
+            # for add_row_num in range(max_row_lines[row_num - 1]):
+            for add_row_num in range(max_row_lines[row_num ]):
                 # dbug("add new_line rows")
                 new_row = []  # init
                 for elem_num, elem in enumerate(row):
@@ -10556,7 +10768,8 @@ def gtable(lol, *args, **kwargs):
             # dbug(f"not the first row: {row}  and not header")
             msg = ""
             # """--== is this a multi_line row, if so then make it multi_line ==--"""
-            if max_row_lines[row_num - 1] == 1:
+            # if max_row_lines[row_num - 1] == 1:
+            if max_row_lines[row_num ] == 1:
                 # dbug(f"Not sure what we have here row: {row}")
                 for col_num, elem in enumerate(row):
                     # dbug(elem)
@@ -12861,6 +13074,7 @@ def ginput(prompt, *args, **kwargs):
 # aliase 
 cinput = ginput
 
+
 # #############################################################################
 def pbar(amnt, full_range=100, *args, bar_width=40, show_prcnt=True, **kwargs):
     # #########################################################################
@@ -12899,7 +13113,7 @@ def pbar(amnt, full_range=100, *args, bar_width=40, show_prcnt=True, **kwargs):
         - aliased to prcnt_bar(...) (may get deprecated)
     """
     # """--== Debugging ==--"""
-    dbug(f"{called_from('v')} {amnt=} {full_range=} {args=} {kwargs=}")
+    # dbug(f"{called_from('v')} {amnt=} {full_range=} {args=} {kwargs=}")
     # """--== pre_INIT ==--""" #
     if isinstance(amnt, (list, tuple)):
         if len(amnt) == 3:
@@ -13034,7 +13248,8 @@ def pbar(amnt, full_range=100, *args, bar_width=40, show_prcnt=True, **kwargs):
     # dbug(bar)
     rtrn = bar
     if show_highlow:
-        suffix += f" low: {low} {actual=} high: {high}"
+        # suffix += f" low: {low} {actual=} high: {high}"
+        suffix += f" rl: {low} {actual} rh: {high}"
     if show_prcnt:
         prcnt = " " + str(math.ceil(prcnt * 100)) + "%"
         rtrn = COLOR + prompt + RESET + bar + RESET + UNDONE_COLOR + COLOR + f"{prcnt:>4}" + suffix
@@ -13049,7 +13264,7 @@ def pbar(amnt, full_range=100, *args, bar_width=40, show_prcnt=True, **kwargs):
 
 
 # alias
-do_prcnt_bar = pbar  # for back compatibility
+do_prcnt_bar = pbar # to be deprecated for back compatibility
 # prcnt_bar = pbar
 # percent_bar = pbar
 
@@ -15613,10 +15828,6 @@ def data_type(data, expected="", *args, **kwargs):
     # """--== Init ==--"""
     # ddbug(f"{data=} {called_from('v')}", 'ask')
     dtype = None
-    # this_dtype = type(data).__name__  # yes, __name__ is needed here to get the data type as a name
-    # ddbug(inspect.isclass(data))
-    # ddbug(f"{this_dtype=}")
-    # if "class" in str(this_dtype):
     # """--== SEP_LINE ==--""" #
     # dbug(data, 'ask')
     # ddbug(f"{dtype=} {data=} {called_from('v')}")
@@ -15628,28 +15839,6 @@ def data_type(data, expected="", *args, **kwargs):
                 if isinstance(x, (int, float, str)): # Drop 'list' from here too!
                     new_l.append(str(x))
             data = new_l
-    # if isinstance(data, list) and all([isnumber(elem) for elem in data]):
-    #     # dbug("fix a list for analyzing - make sure all elems are str")
-    #     new_l = []
-    #     for x in data:
-    #         if isinstance(x, (int, list, float, str)) :
-    #             new_l.append(str(x))
-    #     data = new_l
-    # ddbug(f"{data=} {called_from('v')}", 'ask')
-    # if isinstance(data, list):
-    #     if all([isinstance(elem, list) for elem in data]):
-    #         dbug("so far this is a list of list)")
-    #         for elem in data:
-    #             if isinstance(elem, list) and all([isinstance(item, list) for item in elem]):
-    #                 dbug(f"this could be a chunked lol or a  lolols  {called_from('v')}", 'ask')
-    #                 dtype = 'lolols'
-    #                 return dtype
-    # """--== SEP_LINE ==--""" #
-    # ddbug(f"{data=} {called_from('v')}", 'ask')
-    # ddbug(f"{dtype=} {data=} {called_from('v')}")
-    # if all([isinstance(elem, (float, int)) for elem in data]):
-       # dbug("WINNER")
-    # askYN()
     if isinstance(type(data), type):
         if not isinstance(data, (bool, list, str, dict, tuple)):
             # ddbug(f"{type(data)=}")
@@ -15661,14 +15850,17 @@ def data_type(data, expected="", *args, **kwargs):
     if isinstance(data, bool):
         # dbug(f"Found a bool {data=}")
         dtype = 'bool'
-    # ddbug(f"{dtype=} {data=} {called_from('v')}")
-    # dbug(f"starting to process data type for data: {data} {called_from()}")
-    # ddbug(f"{dtype=} {data=} {called_from('v')}", 'ask')
     if isnumber(data):
         dtype = type(data).__name__
         # dbug(f"{data=} {type(data)=} {type(data).__name__=}", 'ask')
         if isinstance(data, str):
             dtype = ("str","number")
+    if isinstance(data, Path):          # covers PosixPath and WindowsPath
+        dtype = "Path"
+        # return str(x)
+    if isinstance(data, bytes):
+        # return data.decode("utf-8", errors="replace")
+        dtype = "bytes"
     if isinstance(data, str) and dtype is None:
         # dbug(f"tstg {data=} str {called_from('v')}", 'ask')
         url_pattern = re.compile(
