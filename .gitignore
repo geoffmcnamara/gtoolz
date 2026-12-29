@@ -159,3 +159,4 @@ ENV/
 
 # Rope project settings
 .ropeproject
+# local ignore rules
