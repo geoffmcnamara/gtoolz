@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "gtoolz"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
     "docopt",
     # (include any other dependencies your project requires)

@@ -75,7 +75,7 @@ except ImportError:
     _wcswidth = _wcwidth = None
 
 # ### DUNDERS ### #
-VERSION = '0.1.7' 
+VERSION = '0.1.8' 
 version = VERSION + __file__  # VERSION
 
 # ### GLOBALS ### #
